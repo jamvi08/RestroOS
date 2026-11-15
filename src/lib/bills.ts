@@ -2,7 +2,8 @@ import prisma from "@/lib/prisma";
 import { billFor, openOrderWhere } from "@/lib/orders";
 import { sendWhatsAppText } from "@/lib/whatsapp";
 import { formatPrice } from "@/lib/utils";
-import { TIME_ZONE } from "@/lib/dates";
+import { formatDateTime } from "@/lib/dates";
+import { dict, isLang } from "@/i18n";
 
 export class AlreadyPaidError extends Error {}
 
@@ -99,7 +100,7 @@ export async function sendBillOnWhatsApp(billId: string) {
       paymentMethod: true,
       createdAt: true,
       whatsappSentAt: true,
-      customers: { select: { phone: true } },
+      customers: { select: { phone: true, lang: true } },
       restaurants: { select: { name: true, currency: true, taxRate: true } },
       orders: { select: { taxRate: true, order_items: { select: { name: true, price: true, quantity: true } } } },
     },
@@ -107,28 +108,23 @@ export async function sendBillOnWhatsApp(billId: string) {
   if (!bill?.customers || bill.whatsappSentAt) return;
 
   const price = (n: number) => formatPrice(n, bill.restaurants.currency);
-  const when = bill.createdAt.toLocaleString("en-IN", {
-    timeZone: TIME_ZONE,
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-  });
+  const lang = isLang(bill.customers.lang) ? bill.customers.lang : "en";
+  const t = dict(lang);
+  const when = formatDateTime(bill.createdAt, lang);
   const taxRate = bill.orders[0]?.taxRate ?? bill.restaurants.taxRate;
 
   const text = [
     `*${bill.restaurants.name}*`,
-    `Bill #${bill.billNumber} · Table ${bill.tableNumber}`,
+    t.wa.billNo(bill.billNumber, bill.tableNumber),
     when,
     "",
     ...billLines(bill.orders).map((l) => `${l.quantity} × ${l.name} — ${price(l.price * l.quantity)}`),
     "",
-    `Items: ${price(bill.subtotal)}`,
-    ...(bill.tax > 0 ? [`Tax (${taxRate}%): ${price(bill.tax)}`] : []),
-    `*Total: ${price(bill.totalAmount)}* (paid by ${bill.paymentMethod === "UPI" ? "UPI" : "cash"})`,
+    `${t.common.itemsTotal}: ${price(bill.subtotal)}`,
+    ...(bill.tax > 0 ? [`${t.common.tax(taxRate)}: ${price(bill.tax)}`] : []),
+    `*${t.common.total}: ${price(bill.totalAmount)}* (${t.wa.paidBy(bill.paymentMethod === "UPI" ? t.common.upi : t.common.cash)})`,
     "",
-    "Thank you for eating with us! 🙏",
+    t.wa.thanks,
   ].join("\n");
 
   try {

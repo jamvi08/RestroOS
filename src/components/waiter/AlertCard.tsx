@@ -4,9 +4,10 @@ import { useState } from "react";
 import Link from "next/link";
 import { Check, ChevronRight, Footprints } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { cn } from "@/lib/utils";
+import { cn, errorText } from "@/lib/utils";
 import type { BoardAlert } from "@/lib/board";
-import { REQUEST_LABEL } from "./labels";
+import { useT } from "@/i18n/client";
+import { REQUEST_ICON } from "./labels";
 import { minutesAgo, send } from "./use-waiter-data";
 
 /** One thing a customer is waiting for, with the buttons to deal with it. */
@@ -23,7 +24,7 @@ export function AlertCard({
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const label = REQUEST_LABEL[alert.type];
+  const t = useT();
   const coming = alert.status === "ACKNOWLEDGED";
 
   const update = async (status: "ACKNOWLEDGED" | "DONE") => {
@@ -33,7 +34,7 @@ export function AlertCard({
       await send(`/api/waiter/requests/${alert.id}`, { status });
       onChange();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Try again.");
+      setError(errorText(err, t.common.error));
     } finally {
       setBusy(false);
     }
@@ -46,7 +47,7 @@ export function AlertCard({
       await send(`/api/waiter/orders/${alert.id}`, { action: "seen" });
       onChange();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Try again.");
+      setError(errorText(err, t.common.error));
     } finally {
       setBusy(false);
     }
@@ -61,17 +62,17 @@ export function AlertCard({
     >
       <div className="flex items-start gap-3">
         <span className="text-3xl leading-none" aria-hidden>
-          {label.icon}
+          {REQUEST_ICON[alert.type]}
         </span>
         <div className="min-w-0 flex-1">
           <p className="text-lg font-bold text-foreground">
-            {showTable && <>Table {alert.tableNumber} · </>}
-            {label.text}
-            {alert.kind === "ORDER" && alert.itemCount ? ` (${alert.itemCount} items)` : ""}
+            {showTable && <>{t.common.table(alert.tableNumber)} · </>}
+            {t.waiter.request[alert.type]}
+            {alert.kind === "ORDER" && alert.itemCount ? ` · ${t.common.items(alert.itemCount)}` : ""}
           </p>
           <p className="text-[15px] text-muted-foreground">
-            {minutesAgo(alert.createdAt, now)}
-            {coming && <span className="font-semibold text-success"> · You said coming</span>}
+            {minutesAgo(alert.createdAt, now, t.time)}
+            {coming && <span className="font-semibold text-success"> · {t.waiter.youSaidComing}</span>}
           </p>
         </div>
       </div>
@@ -95,14 +96,14 @@ export function AlertCard({
           <>
             <Button className="flex-[2]" disabled={busy} onClick={markSeen}>
               <Check />
-              Got it
+              {t.waiter.gotIt}
             </Button>
             {showTable && (
               <Link
                 href={`/waiter/tables/${alert.tableId}`}
                 className="inline-flex h-12 flex-1 items-center justify-center gap-1 rounded-full border border-border bg-card text-base font-semibold text-foreground"
               >
-                Table <ChevronRight className="size-5" />
+                {t.waiter.openTable} <ChevronRight className="size-5" />
               </Link>
             )}
           </>
@@ -111,12 +112,12 @@ export function AlertCard({
             {!coming && (
               <Button className="flex-1" disabled={busy} onClick={() => update("ACKNOWLEDGED")}>
                 <Footprints />
-                Coming
+                {t.waiter.coming}
               </Button>
             )}
             <Button variant={coming ? "success" : "outline"} className="flex-1" disabled={busy} onClick={() => update("DONE")}>
               <Check />
-              Done
+              {t.waiter.done}
             </Button>
           </>
         )}

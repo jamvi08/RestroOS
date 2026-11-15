@@ -11,6 +11,8 @@ import { Label } from "@/components/ui/label";
 import { PhoneInput } from "@/components/ui/phone-input";
 import { Notice } from "@/components/ui/notice";
 import { AuthShell, FormCard } from "@/components/auth/AuthShell";
+import { useT } from "@/i18n/client";
+import { errorText } from "@/lib/utils";
 
 // PHONE: type mobile number. CODE: 6-digit WhatsApp code.
 // PICK: works at more than one restaurant, choose which one (also used for "Switch restaurant").
@@ -18,17 +20,17 @@ type Step = "PHONE" | "CODE" | "PICK";
 type StaffRestaurant = { userId: string; restaurantName: string; role: string };
 
 const REMEMBER_KEY = "restro.waiterLogin";
-const errorMessage = (err: unknown) => (err instanceof Error ? err.message : "Something went wrong. Please try again.");
-
 async function postJson(url: string, body: unknown) {
   const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.message || "Something went wrong. Please try again.");
+  if (!res.ok) throw new Error(data.message || "");
   return data;
 }
 
 export default function WaiterLoginPage() {
   const router = useRouter();
+  const t = useT();
+  const errorMessage = (err: unknown) => errorText(err, t.common.error);
   const [step, setStep] = useState<Step>("PHONE");
   const [phone, setPhone] = useState("");
   const [otp, setOtp] = useState("");
@@ -86,7 +88,7 @@ export default function WaiterLoginPage() {
   const sendCode = async (e?: React.FormEvent) => {
     e?.preventDefault();
     setError(null);
-    if (cleanedPhone.length !== 10) return setError("Please enter a valid 10-digit mobile number.");
+    if (cleanedPhone.length !== 10) return setError(t.err.invalidPhone);
 
     setIsLoading(true);
     setDevOtp(null);
@@ -147,14 +149,12 @@ export default function WaiterLoginPage() {
 
   return (
     <AuthShell
-      title="Waiter Login / वेटर लॉग इन"
+      title={t.auth.waiterLogin}
+      backLabel={t.common.back}
       footer={
-        <>
-          Owner?{" "}
-          <Link href="/login" className="font-semibold text-primary hover:underline">
-            Login with email
-          </Link>
-        </>
+        <Link href="/login" className="font-semibold text-primary hover:underline">
+          {t.auth.ownerLogin}
+        </Link>
       }
     >
       <div className="flex flex-col items-center gap-3 text-center">
@@ -162,15 +162,9 @@ export default function WaiterLoginPage() {
           <Store className="size-8" />
         </span>
         <h1 className="text-2xl font-bold text-foreground">
-          {step === "PHONE" ? "Waiter login" : step === "CODE" ? "Enter the code" : "Which restaurant?"}
+          {step === "PHONE" ? t.auth.waiterLogin : step === "CODE" ? t.common.code : t.auth.pickRestaurant}
         </h1>
-        <p className="max-w-sm text-base text-muted-foreground">
-          {step === "PHONE"
-            ? "Type your mobile number. We'll send a code on WhatsApp."
-            : step === "CODE"
-              ? `We sent a 6-digit code to +91 ${cleanedPhone} on WhatsApp.`
-              : "You work at more than one place. Tap the one you're at today."}
-        </p>
+        {step === "CODE" && <p className="max-w-sm text-base text-muted-foreground">{t.common.codeSentTo(cleanedPhone)}</p>}
       </div>
 
       {error && <Notice>{error}</Notice>}
@@ -179,7 +173,7 @@ export default function WaiterLoginPage() {
         <FormCard>
           <form onSubmit={sendCode} className="flex flex-col gap-5">
             <div className="space-y-2">
-              <Label htmlFor="waiter-phone">Mobile number</Label>
+              <Label htmlFor="waiter-phone">{t.common.mobile}</Label>
               <PhoneInput
                 id="waiter-phone"
                 placeholder="98765 43210"
@@ -191,7 +185,7 @@ export default function WaiterLoginPage() {
             </div>
             <Button type="submit" variant="success" size="lg" className="w-full" disabled={isLoading || cleanedPhone.length !== 10}>
               <MessageCircle />
-              {isLoading ? "Sending code..." : "Send code on WhatsApp"}
+              {isLoading ? t.common.sending : t.common.getCode}
             </Button>
           </form>
         </FormCard>
@@ -208,23 +202,21 @@ export default function WaiterLoginPage() {
           >
             {devOtp && (
               <Notice tone="info">
-                <p className="font-semibold">WhatsApp server is offline (test mode)</p>
-                <p className="mt-1">
-                  Your code is{" "}
+                <p>
+                  {t.common.testCode}{" "}
                   <button
                     type="button"
                     onClick={() => onOtpChange(devOtp)}
                     className="rounded-md bg-card px-2 py-0.5 font-mono font-bold tracking-wider text-foreground underline"
                   >
                     {devOtp}
-                  </button>{" "}
-                  — tap it to fill.
+                  </button>
                 </p>
               </Notice>
             )}
 
             <div className="space-y-2">
-              <Label htmlFor="otp-input">WhatsApp code</Label>
+              <Label htmlFor="otp-input" className="sr-only">{t.common.code}</Label>
               <Input
                 id="otp-input"
                 type="text"
@@ -239,9 +231,18 @@ export default function WaiterLoginPage() {
                 className="h-14 text-center font-mono text-2xl font-bold tracking-[0.6em]"
               />
               <div className="flex items-center justify-between pt-1 text-[15px]">
-                <span className="text-muted-foreground">Didn&apos;t get it?</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setError(null);
+                    setStep("PHONE");
+                  }}
+                  className="font-semibold text-primary hover:underline"
+                >
+                  {t.common.changeNumber}
+                </button>
                 {countdown > 0 ? (
-                  <span className="font-semibold tabular-nums text-muted-foreground">Resend in 0:{String(countdown).padStart(2, "0")}</span>
+                  <span className="font-semibold tabular-nums text-muted-foreground">{t.common.resendIn(String(countdown).padStart(2, "0"))}</span>
                 ) : (
                   <button
                     type="button"
@@ -249,7 +250,7 @@ export default function WaiterLoginPage() {
                     disabled={isLoading}
                     className="inline-flex items-center gap-1.5 font-semibold text-primary hover:underline"
                   >
-                    <RefreshCw className="size-4" /> Resend code
+                    <RefreshCw className="size-4" /> {t.common.resend}
                   </button>
                 )}
               </div>
@@ -258,22 +259,12 @@ export default function WaiterLoginPage() {
             <Button type="submit" size="lg" className="w-full" disabled={isLoading || otp.length !== 6}>
               {isLoading ? (
                 <>
-                  <RefreshCw className="animate-spin" /> Logging in...
+                  <RefreshCw className="animate-spin" /> {t.auth.loggingIn}
                 </>
               ) : (
-                "Login"
+                t.auth.login
               )}
             </Button>
-            <button
-              type="button"
-              onClick={() => {
-                setError(null);
-                setStep("PHONE");
-              }}
-              className="text-[15px] font-semibold text-primary hover:underline"
-            >
-              Change number
-            </button>
           </form>
         </FormCard>
       )}
@@ -296,7 +287,7 @@ export default function WaiterLoginPage() {
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-lg font-bold text-foreground">{r.restaurantName}</span>
                   <span className="block text-[15px] text-muted-foreground">
-                    {current ? "You're here now" : r.role === "WAITER" ? "Waiter" : r.role === "MANAGER" ? "Manager" : "Owner"}
+                    {current ? t.auth.youAreHere : r.role === "WAITER" ? t.auth.roleWaiter : r.role === "MANAGER" ? t.auth.roleManager : t.auth.roleOwner}
                   </span>
                 </span>
                 <ChevronRight className="size-5 text-muted-foreground" />
@@ -305,7 +296,7 @@ export default function WaiterLoginPage() {
           })}
           {currentUserId && (
             <Button variant="outline" size="lg" onClick={() => router.push("/waiter")}>
-              Back to tables
+              {t.auth.backToTables}
             </Button>
           )}
         </div>

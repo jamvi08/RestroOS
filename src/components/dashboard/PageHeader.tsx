@@ -51,7 +51,7 @@ export function EmptyState({
 }: {
   icon: React.ComponentType<{ className?: string }>;
   title: string;
-  description: string;
+  description?: string;
   action?: React.ReactNode;
 }) {
   return (
@@ -60,8 +60,8 @@ export function EmptyState({
         <Icon className="size-7" />
       </span>
       <h3 className="text-lg font-bold text-foreground">{title}</h3>
-      <p className="mt-1 mb-6 max-w-sm text-base text-muted-foreground">{description}</p>
-      {action}
+      {description && <p className="mt-1 max-w-sm text-base text-muted-foreground">{description}</p>}
+      {action && <div className="mt-6">{action}</div>}
     </div>
   );
 }

@@ -1,4 +1,5 @@
 import prisma from "@/lib/prisma";
+import { apiT } from "@/i18n/server";
 
 export const round2 = (n: number) => Math.round(n * 100) / 100;
 
@@ -30,10 +31,10 @@ const MAX_NOTE_LENGTH = 100;
  */
 export async function priceItems(restaurantId: string, raw: unknown) {
   if (!Array.isArray(raw) || raw.length === 0) {
-    return { error: "Please add at least one dish." } as const;
+    return { error: (await apiT()).err.addDish } as const;
   }
   if (raw.length > MAX_LINES_PER_ORDER) {
-    return { error: `An order can have at most ${MAX_LINES_PER_ORDER} different dishes.` } as const;
+    return { error: (await apiT()).err.tooManyLines(MAX_LINES_PER_ORDER) } as const;
   }
 
   const wanted = new Map<string, number>();
@@ -41,7 +42,7 @@ export async function priceItems(restaurantId: string, raw: unknown) {
   for (const entry of raw as RequestedItem[]) {
     const qty = Math.floor(Number(entry?.quantity));
     if (typeof entry?.menuItemId !== "string" || !Number.isFinite(qty) || qty < 1 || qty > MAX_QTY_PER_LINE) {
-      return { error: "Some dishes in the order are not valid." } as const;
+      return { error: (await apiT()).err.invalidDishes } as const;
     }
     wanted.set(entry.menuItemId, Math.min(MAX_QTY_PER_LINE, (wanted.get(entry.menuItemId) ?? 0) + qty));
     const note = typeof entry.note === "string" ? entry.note.trim().slice(0, MAX_NOTE_LENGTH) : "";
@@ -54,11 +55,11 @@ export async function priceItems(restaurantId: string, raw: unknown) {
   });
 
   if (menuItems.length !== wanted.size) {
-    return { error: "Some dishes are no longer on the menu. Please refresh and try again." } as const;
+    return { error: (await apiT()).err.dishesGone } as const;
   }
   const soldOut = menuItems.filter((m) => !m.isAvailable);
   if (soldOut.length > 0) {
-    return { error: `Sorry, ${soldOut.map((m) => m.name).join(", ")} just sold out.` } as const;
+    return { error: (await apiT()).err.soldOut(soldOut.map((m) => m.name).join(", ")) } as const;
   }
 
   const lines = menuItems.map((m) => ({

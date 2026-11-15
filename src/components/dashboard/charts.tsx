@@ -20,11 +20,14 @@ export function ColumnChart({
   labelEvery = 1,
   valueHeading,
   labelHeading,
+  tableLabel,
 }: {
   data: ColumnDatum[];
   labelEvery?: number;
   valueHeading: string;
   labelHeading: string;
+  /** "See as table", in the screen's language */
+  tableLabel: string;
 }) {
   const max = Math.max(0, ...data.map((d) => d.value));
   const peak = data.findIndex((d) => d.value === max && max > 0);
@@ -81,7 +84,7 @@ export function ColumnChart({
       </div>
 
       <details className="text-sm">
-        <summary className="cursor-pointer font-semibold text-primary">See as table</summary>
+        <summary className="cursor-pointer font-semibold text-primary">{tableLabel}</summary>
         <table className="mt-2 w-full text-left">
           <thead>
             <tr className="border-b border-border text-muted-foreground">

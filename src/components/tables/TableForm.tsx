@@ -4,7 +4,8 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
+import { useT } from "@/i18n/client";
 import { Notice } from "@/components/ui/notice";
 
 type Table = any;
@@ -17,6 +18,8 @@ interface TableFormProps {
 }
 
 export function TableForm({ isOpen, onClose, onSuccess, initialData }: TableFormProps) {
+  const t = useT();
+  const tb = t.dash.tables;
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -46,7 +49,7 @@ export function TableForm({ isOpen, onClose, onSuccess, initialData }: TableForm
 
       if (!res.ok) {
         const errorData = await res.json();
-        throw new Error(errorData.message || "Something went wrong");
+        throw new Error(errorData.message || t.common.error);
       }
 
       onSuccess();
@@ -62,10 +65,7 @@ export function TableForm({ isOpen, onClose, onSuccess, initialData }: TableForm
     <Dialog open={isOpen} onOpenChange={onClose}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>{isEditing ? "Edit table" : "Add table"}</DialogTitle>
-          <DialogDescription>
-            {isEditing ? "Change the table details and save." : "You'll get a QR code for this table after saving."}
-          </DialogDescription>
+          <DialogTitle>{isEditing ? tb.editTitle : tb.addTitle}</DialogTitle>
         </DialogHeader>
 
         <form onSubmit={handleSubmit} className="flex flex-col gap-5">
@@ -73,7 +73,7 @@ export function TableForm({ isOpen, onClose, onSuccess, initialData }: TableForm
 
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-2">
-              <Label htmlFor="tableNumber">Table number</Label>
+              <Label htmlFor="tableNumber">{tb.number}</Label>
               <Input
                 id="tableNumber"
                 name="tableNumber"
@@ -83,7 +83,7 @@ export function TableForm({ isOpen, onClose, onSuccess, initialData }: TableForm
               />
             </div>
             <div className="space-y-2">
-              <Label htmlFor="capacity">Seats</Label>
+              <Label htmlFor="capacity">{tb.seats}</Label>
               <Input
                 id="capacity"
                 name="capacity"
@@ -98,22 +98,22 @@ export function TableForm({ isOpen, onClose, onSuccess, initialData }: TableForm
 
           <div className="space-y-2">
             <Label htmlFor="label">
-              Note <span className="font-normal text-muted-foreground">(optional)</span>
+              {tb.note} <span className="font-normal text-muted-foreground">({t.common.optional})</span>
             </Label>
             <Input
               id="label"
               name="label"
               defaultValue={initialData?.label || ""}
-              placeholder="Window side, family section"
+              placeholder={tb.notePlaceholder}
             />
           </div>
 
           <DialogFooter>
             <Button type="button" variant="outline" onClick={onClose} disabled={isLoading}>
-              Cancel
+              {t.common.cancel}
             </Button>
             <Button type="submit" disabled={isLoading}>
-              {isLoading ? "Saving..." : "Save table"}
+              {isLoading ? t.common.saving : t.common.save}
             </Button>
           </DialogFooter>
         </form>

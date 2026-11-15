@@ -1,6 +1,8 @@
 import { randomInt } from "node:crypto";
 import prisma from "@/lib/prisma";
 import { sendWhatsAppOTP } from "@/lib/whatsapp";
+import { apiT } from "@/i18n/server";
+import { errMsg } from "@/i18n/server";
 
 /** A waiter logging in with their mobile number. */
 export const STAFF_OTP_PURPOSE = "STAFF_LOGIN";
@@ -24,7 +26,7 @@ export async function issueOtp(phone: string, purpose: string, tableId?: string)
   });
   if (recent) {
     const wait = Math.ceil((COOLDOWN_MS - (Date.now() - recent.createdAt.getTime())) / 1000);
-    return { error: `Please wait ${wait}s before asking for another code.`, status: 429 } as const;
+    return { error: (await apiT()).err.waitSeconds(wait), status: 429 } as const;
   }
 
   // Older unused codes stop working, so only the newest one counts
@@ -35,7 +37,8 @@ export async function issueOtp(phone: string, purpose: string, tableId?: string)
     data: { phone, otp, purpose, tableId, expiresAt: new Date(Date.now() + VALID_MS) },
   });
 
-  const sent = await sendWhatsAppOTP(phone, otp);
+  // The code arrives in the language of the screen that asked for it
+  const sent = await sendWhatsAppOTP(phone, (await apiT()).wa.otp(otp));
   // Test mode only: the code is shown on screen, which must never happen on the live site
   const showOnScreen = sent.data?.simulated && process.env.NODE_ENV !== "production";
   return { devOtp: showOnScreen ? otp : undefined } as const;
@@ -57,11 +60,11 @@ export async function consumeOtp(phone: string, purpose: string, otp: string): P
   });
 
   if (!verification) {
-    return "This code has expired. Please ask for a new code.";
+    return await errMsg("codeExpired");
   }
 
   if (verification.attempts >= 5) {
-    return "Too many wrong tries. Please ask for a new code.";
+    return await errMsg("tooManyTries");
   }
 
   if (verification.otp !== otp.trim()) {
@@ -69,7 +72,7 @@ export async function consumeOtp(phone: string, purpose: string, otp: string): P
       where: { id: verification.id },
       data: { attempts: { increment: 1 } },
     });
-    return "Wrong code. Please check WhatsApp and try again.";
+    return await errMsg("wrongCode");
   }
 
   // Conditional update so the same code can't be used twice at once
@@ -77,7 +80,7 @@ export async function consumeOtp(phone: string, purpose: string, otp: string): P
     where: { id: verification.id, isUsed: false },
     data: { isUsed: true },
   });
-  if (used.count === 0) return "This code was already used. Please ask for a new code.";
+  if (used.count === 0) return await errMsg("codeUsed");
 
   return null;
 }

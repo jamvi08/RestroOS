@@ -6,22 +6,26 @@ import { Home, BookOpen, QrCode, Settings, LogOut, Users, ClipboardList, Receipt
 import { signOut } from "next-auth/react";
 import { Logo } from "@/components/brand/Logo";
 import { cn } from "@/lib/utils";
+import { LangPicker, useT } from "@/i18n/client";
+import type { Dict } from "@/i18n";
 
 // `tab`: shown in the phone's bottom bar (5 max). The rest are on the Home page's Manage grid.
-const navigation = [
-  { name: "Home", href: "/dashboard", icon: Home, tab: true },
-  { name: "Live orders", short: "Orders", href: "/dashboard/orders", icon: ClipboardList, tab: true },
-  { name: "Bills", href: "/dashboard/bills", icon: Receipt, tab: true },
-  { name: "Sales", href: "/dashboard/sales", icon: TrendingUp, tab: true },
-  { name: "Menu", href: "/dashboard/menu", icon: BookOpen, tab: true },
-  { name: "Customers", href: "/dashboard/customers", icon: Contact },
-  { name: "Tables & QR", short: "Tables", href: "/dashboard/tables", icon: QrCode },
-  { name: "Staff", href: "/dashboard/staff", icon: Users },
-  { name: "Settings", href: "/dashboard/settings", icon: Settings },
+const navigation = (n: Dict["nav"]) => [
+  { name: n.home, href: "/dashboard", icon: Home, tab: true },
+  { name: n.live, short: n.liveShort, href: "/dashboard/orders", icon: ClipboardList, tab: true },
+  { name: n.bills, href: "/dashboard/bills", icon: Receipt, tab: true },
+  { name: n.sales, href: "/dashboard/sales", icon: TrendingUp, tab: true },
+  { name: n.menu, href: "/dashboard/menu", icon: BookOpen, tab: true },
+  { name: n.customers, href: "/dashboard/customers", icon: Contact },
+  { name: n.tables, short: n.tablesShort, href: "/dashboard/tables", icon: QrCode },
+  { name: n.staff, href: "/dashboard/staff", icon: Users },
+  { name: n.settings, href: "/dashboard/settings", icon: Settings },
 ];
 
 export function DashboardShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
+  const t = useT();
+  const nav = navigation(t.nav);
   const isActive = (href: string) =>
     href === "/dashboard" ? pathname === href : pathname === href || pathname.startsWith(`${href}/`);
 
@@ -34,7 +38,7 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
         </div>
 
         <nav className="flex-1 space-y-1 overflow-y-auto p-3">
-          {navigation.map((item) => {
+          {nav.map((item) => {
             const active = isActive(item.href);
             return (
               <Link
@@ -53,13 +57,14 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
           })}
         </nav>
 
-        <div className="border-t border-border p-3">
+        <div className="space-y-2 border-t border-border p-3">
+          <LangPicker className="w-full justify-center" />
           <button
             onClick={() => signOut({ callbackUrl: "/" })}
             className="flex h-12 w-full items-center gap-3 rounded-xl px-3 text-base font-semibold text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
           >
             <LogOut className="size-5" />
-            Log out
+            {t.common.logout}
           </button>
         </div>
       </aside>
@@ -68,20 +73,23 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
         {/* Mobile header */}
         <header className="sticky top-0 z-20 flex h-16 items-center justify-between border-b border-border bg-card px-4 md:hidden">
           <Logo href="/dashboard" />
-          <button
-            onClick={() => signOut({ callbackUrl: "/" })}
-            className="inline-flex h-10 items-center gap-2 rounded-full px-3 text-[15px] font-semibold text-muted-foreground hover:bg-muted"
-          >
-            <LogOut className="size-4" />
-            Log out
-          </button>
+          <div className="flex items-center gap-1">
+            <LangPicker compact />
+            <button
+              onClick={() => signOut({ callbackUrl: "/" })}
+              aria-label={t.common.logout}
+              className="inline-flex size-10 items-center justify-center rounded-full text-muted-foreground hover:bg-muted"
+            >
+              <LogOut className="size-5" />
+            </button>
+          </div>
         </header>
 
         <main className="flex-1 pb-24 md:pb-0">{children}</main>
 
         {/* Mobile bottom tabs */}
         <nav className="fixed inset-x-0 bottom-0 z-20 grid grid-cols-5 border-t border-border bg-card pb-[env(safe-area-inset-bottom)] md:hidden">
-          {navigation.filter((item) => item.tab).map((item) => {
+          {nav.filter((item) => item.tab).map((item) => {
             const active = isActive(item.href);
             return (
               <Link

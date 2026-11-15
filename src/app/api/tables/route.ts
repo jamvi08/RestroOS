@@ -3,12 +3,13 @@ import { getServerSession } from "next-auth/next";
 import { authOptions } from "@/lib/auth";
 import prisma from "@/lib/prisma";
 import { blockUnlessApproved } from "@/lib/approval";
+import { errMsg } from "@/i18n/server";
 
 export async function GET(req: NextRequest) {
   try {
     const session = await getServerSession(authOptions);
     if (!session?.user?.id) {
-      return NextResponse.json({ message: "Unauthorized" }, { status: 401 });
+      return NextResponse.json({ message: await errMsg("loginAgain") }, { status: 401 });
     }
 
     const user = await prisma.users.findUnique({
@@ -16,7 +17,7 @@ export async function GET(req: NextRequest) {
     });
 
     if (!user || !user.restaurantId) {
-      return NextResponse.json({ message: "Restaurant not found" }, { status: 404 });
+      return NextResponse.json({ message: await errMsg("noAccess") }, { status: 404 });
     }
 
     const notApproved = await blockUnlessApproved(user.restaurantId);
@@ -38,7 +39,7 @@ export async function GET(req: NextRequest) {
     return NextResponse.json(tables);
   } catch (error) {
     console.error("Fetch tables error:", error);
-    return NextResponse.json({ message: "Internal server error" }, { status: 500 });
+    return NextResponse.json({ message: await errMsg("generic") }, { status: 500 });
   }
 }
 
@@ -46,7 +47,7 @@ export async function POST(req: NextRequest) {
   try {
     const session = await getServerSession(authOptions);
     if (!session?.user?.id) {
-      return NextResponse.json({ message: "Unauthorized" }, { status: 401 });
+      return NextResponse.json({ message: await errMsg("loginAgain") }, { status: 401 });
     }
 
     const user = await prisma.users.findUnique({
@@ -54,7 +55,7 @@ export async function POST(req: NextRequest) {
     });
 
     if (!user || !user.restaurantId) {
-      return NextResponse.json({ message: "Restaurant not found" }, { status: 404 });
+      return NextResponse.json({ message: await errMsg("noAccess") }, { status: 404 });
     }
 
     const notApproved = await blockUnlessApproved(user.restaurantId);
@@ -64,7 +65,7 @@ export async function POST(req: NextRequest) {
     const { tableNumber, label, capacity } = body;
 
     if (!tableNumber) {
-      return NextResponse.json({ message: "Table number is required" }, { status: 400 });
+      return NextResponse.json({ message: await errMsg("tableNumberNeeded") }, { status: 400 });
     }
 
     // Check for duplicate tableNumber
@@ -76,7 +77,7 @@ export async function POST(req: NextRequest) {
     });
 
     if (existingTable) {
-      return NextResponse.json({ message: "Table number already exists" }, { status: 400 });
+      return NextResponse.json({ message: await errMsg("tableNumberExists") }, { status: 400 });
     }
 
     const table = await prisma.tables.create({
@@ -91,6 +92,6 @@ export async function POST(req: NextRequest) {
     return NextResponse.json(table, { status: 201 });
   } catch (error) {
     console.error("Create table error:", error);
-    return NextResponse.json({ message: "Internal server error" }, { status: 500 });
+    return NextResponse.json({ message: await errMsg("generic") }, { status: 500 });
   }
 }

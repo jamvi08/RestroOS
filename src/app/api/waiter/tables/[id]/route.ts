@@ -6,6 +6,7 @@ import { priceItems, totalsFor } from "@/lib/orders";
 import { activeSession, endTableSession } from "@/lib/table-session";
 import { AlreadyPaidError, sendBillOnWhatsApp, settleTable } from "@/lib/bills";
 import { maskPhone } from "@/lib/customer";
+import { errMsg } from "@/i18n/server";
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -17,7 +18,7 @@ export async function GET(_req: NextRequest, { params }: Params) {
     if ("response" in auth) return auth.response;
 
     const detail = await getTableDetail(auth.staff.restaurantId, id);
-    if (!detail) return NextResponse.json({ message: "Table not found." }, { status: 404 });
+    if (!detail) return NextResponse.json({ message: await errMsg("notFound") }, { status: 404 });
     const phone = await activeSession(id);
     const customer = phone?.customerId
       ? await prisma.customers.findUnique({ where: { id: phone.customerId }, select: { phone: true } })
@@ -31,7 +32,7 @@ export async function GET(_req: NextRequest, { params }: Params) {
     });
   } catch (error) {
     console.error("Waiter table error:", error);
-    return NextResponse.json({ message: "Could not load this table." }, { status: 500 });
+    return NextResponse.json({ message: await errMsg("loadFailed") }, { status: 500 });
   }
 }
 
@@ -50,7 +51,7 @@ export async function POST(req: NextRequest, { params }: Params) {
       where: { id, restaurantId },
       select: { id: true, tableNumber: true },
     });
-    if (!table) return NextResponse.json({ message: "Table not found." }, { status: 404 });
+    if (!table) return NextResponse.json({ message: await errMsg("notFound") }, { status: 404 });
 
     const body = await req.json();
 
@@ -81,7 +82,7 @@ export async function POST(req: NextRequest, { params }: Params) {
 
     if (body.action === "pay") {
       if (body.method !== "CASH" && body.method !== "UPI") {
-        return NextResponse.json({ message: "Choose Cash or UPI." }, { status: 400 });
+        return NextResponse.json({ message: await errMsg("chooseCashUpi") }, { status: 400 });
       }
 
       let bill;
@@ -89,12 +90,12 @@ export async function POST(req: NextRequest, { params }: Params) {
         bill = await settleTable({ restaurantId, table, method: body.method, staffId: auth.staff.id });
       } catch (err) {
         if (err instanceof AlreadyPaidError) {
-          return NextResponse.json({ message: "Another waiter just took payment for this table." }, { status: 409 });
+          return NextResponse.json({ message: await errMsg("alreadyPaid") }, { status: 409 });
         }
         throw err;
       }
       if (!bill) {
-        return NextResponse.json({ message: "Nothing to pay on this table." }, { status: 409 });
+        return NextResponse.json({ message: await errMsg("nothingToPay") }, { status: 409 });
       }
       // The customer's phone loses access to this table; the next customers start fresh
       await endTableSession(table.id, "PAID");
@@ -109,9 +110,9 @@ export async function POST(req: NextRequest, { params }: Params) {
       return NextResponse.json({ success: true });
     }
 
-    return NextResponse.json({ message: "Unknown action." }, { status: 400 });
+    return NextResponse.json({ message: await errMsg("generic") }, { status: 400 });
   } catch (error) {
     console.error("Waiter table action error:", error);
-    return NextResponse.json({ message: "Something went wrong. Please try again." }, { status: 500 });
+    return NextResponse.json({ message: await errMsg("generic") }, { status: 500 });
   }
 }

@@ -11,7 +11,6 @@ import { buttonVariants } from "@/components/ui/button";
 import { cn, formatPrice } from "@/lib/utils";
 
 const RANGES = ["today", "yesterday", "7d", "30d"] as const;
-const RANGE_LABELS = { today: "Today", yesterday: "Yesterday", "7d": "Last 7 days", "30d": "Last 30 days" };
 const PAGE_SIZE = 50;
 
 function rangeDates(range: (typeof RANGES)[number]) {
@@ -22,7 +21,8 @@ function rangeDates(range: (typeof RANGES)[number]) {
 }
 
 export default async function BillsPage({ searchParams }: { searchParams: Promise<{ [key: string]: string | string[] | undefined }> }) {
-  const { restaurantId, currency } = await requireManagerPage();
+  const { restaurantId, currency, lang, t } = await requireManagerPage();
+  const bt = t.dash.bills;
   const params = await searchParams;
   const range = pickRange(params.range, RANGES);
   const page = Math.max(1, Math.floor(Number(params.page)) || 1);
@@ -65,32 +65,29 @@ export default async function BillsPage({ searchParams }: { searchParams: Promis
 
   return (
     <div className="mx-auto max-w-5xl space-y-6 px-4 py-6 md:px-8 md:py-10">
-      <PageHeader title="Bills" description="Every bill your restaurant has generated. Tap a bill to see what was on it." />
+      <PageHeader title={bt.title} />
 
-      <RangeTabs basePath="/dashboard/bills" current={range} options={RANGES.map((r) => ({ value: r, label: RANGE_LABELS[r] }))} />
+      <RangeTabs basePath="/dashboard/bills" current={range} options={RANGES.map((r) => ({ value: r, label: t.dash.ranges[r] }))} />
 
       <section className="grid grid-cols-2 gap-3 md:grid-cols-4 md:gap-4">
-        <StatCard label="Collected" value={price(Math.round(total))} />
-        <StatCard label="Bills" value={count} hint={count > 0 ? `Avg ${price(Math.round(total / count))}` : undefined} />
-        <StatCard label="Cash" value={price(Math.round(sumFor("CASH")))} />
-        <StatCard label="UPI" value={price(Math.round(sumFor("UPI")))} />
+        <StatCard label={bt.collected} value={price(Math.round(total))} />
+        <StatCard label={bt.count} value={count} hint={count > 0 ? bt.avg(price(Math.round(total / count))) : undefined} />
+        <StatCard label={t.common.cash} value={price(Math.round(sumFor("CASH")))} />
+        <StatCard label={t.common.upi} value={price(Math.round(sumFor("UPI")))} />
       </section>
 
       {olderPaid > 0 && (
-        <p className="rounded-xl bg-muted px-4 py-3 text-[15px] text-muted-foreground">
-          {olderPaid} paid {olderPaid === 1 ? "order" : "orders"} from before bill numbers started aren&apos;t listed here. They still count in Sales.
-        </p>
+        <p className="rounded-xl bg-muted px-4 py-3 text-[15px] text-muted-foreground">{bt.older(olderPaid)}</p>
       )}
 
       {bills.length === 0 ? (
         <EmptyState
           icon={Receipt}
-          title="No bills yet"
-          description="A bill is made when a waiter taps Paid cash or Paid UPI on a table."
+          title={bt.none}
           action={
             range !== "30d" ? (
               <Link href="/dashboard/bills?range=30d" className={buttonVariants({ variant: "outline" })}>
-                See last 30 days
+                {bt.see30}
               </Link>
             ) : undefined
           }
@@ -103,20 +100,20 @@ export default async function BillsPage({ searchParams }: { searchParams: Promis
             return (
               <div key={b.id}>
                 {showDay && (
-                  <h2 className="border-b border-border bg-muted/60 px-4 py-2 text-sm font-bold text-muted-foreground">{formatDay(b.createdAt)}</h2>
+                  <h2 className="border-b border-border bg-muted/60 px-4 py-2 text-sm font-bold text-muted-foreground">{formatDay(b.createdAt, lang)}</h2>
                 )}
                 <details className="group border-b border-border last:border-b-0">
                   <summary className="flex cursor-pointer list-none items-center gap-3 px-4 py-3 hover:bg-muted/40 [&::-webkit-details-marker]:hidden">
                     <span className="w-14 shrink-0 text-base font-bold tabular-nums text-foreground">#{b.billNumber}</span>
                     <span className="min-w-0 flex-1">
-                      <span className="block text-base font-semibold text-foreground">Table {b.tableNumber}</span>
+                      <span className="block text-base font-semibold text-foreground">{t.common.table(b.tableNumber)}</span>
                       <span className="block text-sm text-muted-foreground">
-                        {formatTime(b.createdAt)} · {b.paymentMethod === "UPI" ? "UPI" : "Cash"}
+                        {formatTime(b.createdAt, lang)} · {b.paymentMethod === "UPI" ? t.common.upi : t.common.cash}
                         {b.users && ` · ${b.users.name}`}
                       </span>
                     </span>
                     {b.whatsappSentAt && (
-                      <MessageCircle className="size-4 shrink-0 text-success" aria-label="Sent on WhatsApp" />
+                      <MessageCircle className="size-4 shrink-0 text-success" aria-label={bt.sentOnWa} />
                     )}
                     <span className="shrink-0 text-base font-bold tabular-nums text-foreground">{price(b.totalAmount)}</span>
                     <ChevronDown className="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-180" />
@@ -134,24 +131,24 @@ export default async function BillsPage({ searchParams }: { searchParams: Promis
                     </ul>
                     <dl className="space-y-0.5 border-t border-border pt-2 text-[15px] tabular-nums">
                       <div className="flex justify-between text-muted-foreground">
-                        <dt>Items</dt>
+                        <dt>{t.common.itemsTotal}</dt>
                         <dd>{price(b.subtotal)}</dd>
                       </div>
                       {b.tax > 0 && (
                         <div className="flex justify-between text-muted-foreground">
-                          <dt>Tax{taxRate ? ` (${taxRate}%)` : ""}</dt>
+                          <dt>{t.common.tax(taxRate ?? 0)}</dt>
                           <dd>{price(b.tax)}</dd>
                         </div>
                       )}
                       <div className="flex justify-between font-bold text-foreground">
-                        <dt>Total</dt>
+                        <dt>{t.common.total}</dt>
                         <dd>{price(b.totalAmount)}</dd>
                       </div>
                     </dl>
                     {b.customers && (
                       <p className="flex items-center gap-1.5 text-sm text-muted-foreground">
                         <MessageCircle className="size-4 text-success" />
-                        Customer {maskPhone(b.customers.phone)} · {b.whatsappSentAt ? "bill sent on WhatsApp" : "WhatsApp bill not sent"}
+                        {bt.customer(maskPhone(b.customers.phone))} · {b.whatsappSentAt ? bt.waSent : bt.waNotSent}
                       </p>
                     )}
                   </div>
@@ -169,17 +166,15 @@ export default async function BillsPage({ searchParams }: { searchParams: Promis
             aria-disabled={page <= 1}
             className={cn(buttonVariants({ variant: "outline", size: "sm" }), page <= 1 && "pointer-events-none opacity-50")}
           >
-            Newer
+            {t.common.newer}
           </Link>
-          <span className="text-sm text-muted-foreground">
-            Page {page} of {pages}
-          </span>
+          <span className="text-sm text-muted-foreground">{t.common.page(page, pages)}</span>
           <Link
             href={pageLink(page + 1)}
             aria-disabled={page >= pages}
             className={cn(buttonVariants({ variant: "outline", size: "sm" }), page >= pages && "pointer-events-none opacity-50")}
           >
-            Older
+            {t.common.older}
           </Link>
         </nav>
       )}

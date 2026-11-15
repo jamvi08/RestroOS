@@ -2,6 +2,8 @@ import { getServerSession } from "next-auth/next";
 import { redirect } from "next/navigation";
 import { authOptions } from "@/lib/auth";
 import prisma from "@/lib/prisma";
+import { resolveLang } from "@/i18n/server";
+import { dict } from "@/i18n";
 
 /**
  * For owner/manager dashboard pages. The dashboard layout already sends waiters,
@@ -13,10 +15,17 @@ export async function requireManagerPage() {
 
   const user = await prisma.users.findUnique({
     where: { id: session.user.id },
-    select: { role: true, restaurants: { select: { id: true, name: true, currency: true, status: true } } },
+    select: { role: true, restaurants: { select: { id: true, name: true, currency: true, status: true, defaultLang: true } } },
   });
   if (!user?.restaurants || user.restaurants.status !== "APPROVED") redirect("/dashboard");
   if (user.role !== "ADMIN" && user.role !== "MANAGER") redirect("/waiter");
 
-  return { restaurantId: user.restaurants.id, restaurantName: user.restaurants.name, currency: user.restaurants.currency };
+  const lang = await resolveLang(user.restaurants.defaultLang);
+  return {
+    restaurantId: user.restaurants.id,
+    restaurantName: user.restaurants.name,
+    currency: user.restaurants.currency,
+    lang,
+    t: dict(lang),
+  };
 }

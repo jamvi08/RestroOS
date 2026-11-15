@@ -5,10 +5,11 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Notice } from "@/components/ui/notice";
 import { ImagePlus } from "lucide-react";
-import { cn } from "@/lib/utils";
+import { cn, errorText } from "@/lib/utils";
+import { useT } from "@/i18n/client";
 
 type Category = { id: string; name: string };
 type MenuItem = any; // We can type this strictly later
@@ -22,6 +23,8 @@ interface MenuFormProps {
 }
 
 export function MenuForm({ isOpen, onClose, onSuccess, initialData, categories }: MenuFormProps) {
+  const t = useT();
+  const d = t.dash.dish;
   const [isLoading, setIsLoading] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
   const [imageUrl, setImageUrl] = useState(initialData?.imageUrl || "");
@@ -44,12 +47,12 @@ export function MenuForm({ isOpen, onClose, onSuccess, initialData, categories }
         body: formData,
       });
       
-      if (!res.ok) throw new Error("Could not upload the photo. Please try again.");
+      if (!res.ok) throw new Error(d.uploadFailed);
       
       const data = await res.json();
       setImageUrl(data.url);
     } catch (err: any) {
-      setError(err.message || "Failed to upload image");
+      setError(errorText(err, d.uploadFailed));
     } finally {
       setIsUploading(false);
     }
@@ -84,7 +87,7 @@ export function MenuForm({ isOpen, onClose, onSuccess, initialData, categories }
 
       if (!res.ok) {
         const errorData = await res.json();
-        throw new Error(errorData.message || "Something went wrong");
+        throw new Error(errorData.message || t.common.error);
       }
 
       onSuccess();
@@ -100,27 +103,24 @@ export function MenuForm({ isOpen, onClose, onSuccess, initialData, categories }
     <Dialog open={isOpen} onOpenChange={onClose}>
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>{isEditing ? "Edit dish" : "Add dish"}</DialogTitle>
-          <DialogDescription>
-            {isEditing ? "Change the details and save." : "Fill in the details. The dish appears on your QR menu after you save."}
-          </DialogDescription>
+          <DialogTitle>{isEditing ? d.editTitle : d.addTitle}</DialogTitle>
         </DialogHeader>
 
         <form onSubmit={handleSubmit} className="flex flex-col gap-5">
           {error && <Notice>{error}</Notice>}
 
           <div className="space-y-2">
-            <Label htmlFor="name">Dish name</Label>
+            <Label htmlFor="name">{d.name}</Label>
             <Input id="name" name="name" defaultValue={initialData?.name} placeholder="Paneer Butter Masala" required />
           </div>
 
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-2">
-              <Label htmlFor="price">Price (₹)</Label>
+              <Label htmlFor="price">{d.price} (₹)</Label>
               <Input id="price" name="price" type="number" inputMode="decimal" step="0.01" min="0" defaultValue={initialData?.price} placeholder="220" required />
             </div>
             <div className="space-y-2">
-              <Label htmlFor="categoryId">Category</Label>
+              <Label htmlFor="categoryId">{d.category}</Label>
               <select
                 id="categoryId"
                 name="categoryId"
@@ -128,7 +128,7 @@ export function MenuForm({ isOpen, onClose, onSuccess, initialData, categories }
                 required
                 className="h-12 w-full rounded-xl border-[1.5px] border-input bg-card px-3 text-base text-foreground outline-none focus-visible:border-primary focus-visible:ring-3 focus-visible:ring-primary/15"
               >
-                <option value="" disabled>Choose</option>
+                <option value="" disabled>{d.choose}</option>
                 {categories.map(c => (
                   <option key={c.id} value={c.id}>{c.name}</option>
                 ))}
@@ -138,36 +138,35 @@ export function MenuForm({ isOpen, onClose, onSuccess, initialData, categories }
 
           <div className="space-y-2">
             <Label htmlFor="description">
-              Description <span className="font-normal text-muted-foreground">(optional)</span>
+              {d.description} <span className="font-normal text-muted-foreground">({t.common.optional})</span>
             </Label>
-            <Textarea id="description" name="description" defaultValue={initialData?.description || ""} placeholder="Soft paneer in rich tomato gravy" className="resize-none" />
+            <Textarea id="description" name="description" defaultValue={initialData?.description || ""} className="resize-none" />
           </div>
 
           <div className="space-y-2">
             <span className="text-[15px] font-semibold text-foreground">
-              Photo <span className="font-normal text-muted-foreground">(optional)</span>
+              {d.photo} <span className="font-normal text-muted-foreground">({t.common.optional})</span>
             </span>
             <div className="flex items-center gap-4">
               <div className="flex size-20 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-border bg-muted">
                 {imageUrl ? (
-                  <img src={imageUrl} alt="Dish" className="h-full w-full object-cover" />
+                  <img src={imageUrl} alt="" className="h-full w-full object-cover" />
                 ) : (
                   <ImagePlus className="size-7 text-[#adb5bd]" />
                 )}
               </div>
               <label className={cn(buttonVariants({ variant: "outline", size: "sm" }), "cursor-pointer", isUploading && "pointer-events-none opacity-60")}>
-                {isUploading ? "Uploading..." : imageUrl ? "Change photo" : "Upload photo"}
+                {isUploading ? d.uploading : imageUrl ? d.changePhoto : d.uploadPhoto}
                 <input type="file" accept="image/*" className="sr-only" onChange={handleImageUpload} disabled={isUploading} />
               </label>
             </div>
           </div>
 
           <fieldset className="grid gap-2 sm:grid-cols-3">
-            <legend className="sr-only">Dish options</legend>
             {[
-              { id: "isAvailable", label: "Available now", checked: initialData ? initialData.isAvailable : true },
-              { id: "isVeg", label: "Vegetarian", checked: initialData ? initialData.isVeg : true },
-              { id: "isSpicy", label: "Spicy", checked: initialData ? initialData.isSpicy : false },
+              { id: "isAvailable", label: t.common.available, checked: initialData ? initialData.isAvailable : true },
+              { id: "isVeg", label: t.common.veg, checked: initialData ? initialData.isVeg : true },
+              { id: "isSpicy", label: t.common.spicy, checked: initialData ? initialData.isSpicy : false },
             ].map((opt) => (
               <label
                 key={opt.id}
@@ -182,10 +181,10 @@ export function MenuForm({ isOpen, onClose, onSuccess, initialData, categories }
 
           <DialogFooter>
             <Button type="button" variant="outline" onClick={onClose} disabled={isLoading}>
-              Cancel
+              {t.common.cancel}
             </Button>
             <Button type="submit" disabled={isLoading || isUploading}>
-              {isLoading ? "Saving..." : "Save dish"}
+              {isLoading ? t.common.saving : t.common.save}
             </Button>
           </DialogFooter>
         </form>

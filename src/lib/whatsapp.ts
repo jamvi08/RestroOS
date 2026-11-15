@@ -86,7 +86,7 @@ export async function sendWhatsAppText(phone: string, text: string): Promise<Wha
   }
 }
 
-/** Send a login code. In dev (no WhatsApp server) `data.simulated` is true so the screen can show the code. */
-export async function sendWhatsAppOTP(phone: string, otp: string): Promise<WhatsAppSendResult> {
-  return sendWhatsAppText(phone, `Your RestroOS OTP is: *${otp}*\nValid for 10 minutes. Do not share this with anyone.`);
+/** Send a login code message. In dev (no WhatsApp server) `data.simulated` is true so the screen can show the code. */
+export async function sendWhatsAppOTP(phone: string, text: string): Promise<WhatsAppSendResult> {
+  return sendWhatsAppText(phone, text);
 }

@@ -8,3 +8,6 @@ export function formatPrice(amount: number, currency = "₹") {
   return `${currency}${value}`
 }
 
+
+/** The server's message from a failed request, or a fallback in the screen's language. */
+export const errorText = (err: unknown, fallback: string) => (err instanceof Error && err.message) || fallback

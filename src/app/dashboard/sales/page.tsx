@@ -1,7 +1,7 @@
 import { ArrowDownRight, ArrowUpRight, PackagePlus, TrendingUp, Utensils } from "lucide-react";
 import prisma from "@/lib/prisma";
 import { requireManagerPage } from "@/lib/dashboard-session";
-import { formatHour, istDateKey, istDayStart, istHour } from "@/lib/dates";
+import { formatDay, formatHour, formatWeekday, istDateKey, istDayStart, istHour } from "@/lib/dates";
 import { PageHeader, StatCard, EmptyState } from "@/components/dashboard/PageHeader";
 import { RangeTabs, pickRange } from "@/components/dashboard/RangeTabs";
 import { BarList, ColumnChart, type ColumnDatum } from "@/components/dashboard/charts";
@@ -9,11 +9,12 @@ import { cn, formatPrice } from "@/lib/utils";
 
 const RANGES = ["today", "7d", "30d"] as const;
 type Range = (typeof RANGES)[number];
+// `min`: sold at least this many to count as "selling more than before"
 const RANGE = {
-  today: { label: "Today", days: 1, versus: "vs yesterday at this time", min: 3 },
-  "7d": { label: "Last 7 days", days: 7, versus: "vs the 7 days before", min: 5 },
-  "30d": { label: "Last 30 days", days: 30, versus: "vs the 30 days before", min: 10 },
-} satisfies Record<Range, { label: string; days: number; versus: string; min: number }>;
+  today: { days: 1, min: 3 },
+  "7d": { days: 7, min: 5 },
+  "30d": { days: 30, min: 10 },
+} satisfies Record<Range, { days: number; min: number }>;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 type ItemRow = { menuItemId: string | null; name: string; price: number; _sum: { quantity: number | null } };
@@ -50,9 +51,11 @@ function Delta({ now, before, versus }: { now: number; before: number; versus: s
 }
 
 export default async function SalesPage({ searchParams }: { searchParams: Promise<{ [key: string]: string | string[] | undefined }> }) {
-  const { restaurantId, currency } = await requireManagerPage();
+  const { restaurantId, currency, lang, t } = await requireManagerPage();
+  const sl = t.dash.sales;
   const range = pickRange((await searchParams).range, RANGES);
-  const { days, versus, min } = RANGE[range];
+  const { days, min } = RANGE[range];
+  const versus = sl.versus[range];
   const price = (n: number) => formatPrice(Math.round(n), currency);
 
   // This period, and the same length of time just before it
@@ -99,8 +102,8 @@ export default async function SalesPage({ searchParams }: { searchParams: Promis
     for (const o of orders) byHour.set(istHour(o.createdAt), (byHour.get(istHour(o.createdAt)) ?? 0) + o.totalAmount);
     overTime = hourRange([...byHour.keys()], istHour(now)).map((h) => ({
       key: String(h),
-      axisLabel: formatHour(h),
-      label: formatHour(h),
+      axisLabel: formatHour(h, lang),
+      label: formatHour(h, lang),
       value: byHour.get(h) ?? 0,
       display: price(byHour.get(h) ?? 0),
     }));
@@ -117,15 +120,15 @@ export default async function SalesPage({ searchParams }: { searchParams: Promis
       const value = byDay.get(key) ?? 0;
       return {
         key,
-        axisLabel: days <= 7 ? day.toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", weekday: "short" }) : key.slice(8).replace(/^0/, ""),
-        label: day.toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", weekday: "short", day: "numeric", month: "short" }),
+        axisLabel: days <= 7 ? formatWeekday(day, lang) : key.slice(8).replace(/^0/, ""),
+        label: formatDay(day, lang),
         value,
         display: price(value),
       };
     });
     busyHours = hourRange([...ordersByHour.keys()], 0).map((h) => {
       const n = ordersByHour.get(h) ?? 0;
-      return { key: String(h), axisLabel: formatHour(h), label: formatHour(h), value: n, display: `${n} ${n === 1 ? "order" : "orders"}` };
+      return { key: String(h), axisLabel: formatHour(h, lang), label: formatHour(h, lang), value: n, display: sl.ordersN(n) };
     });
   }
 
@@ -148,10 +151,10 @@ export default async function SalesPage({ searchParams }: { searchParams: Promis
 
   // Share of sales by menu category
   const categoryName = new Map(categories.map((c) => [c.id, c.name]));
-  const categoryOf = new Map(menu.map((m) => [m.id, categoryName.get(m.categoryId) ?? "Other"]));
+  const categoryOf = new Map(menu.map((m) => [m.id, categoryName.get(m.categoryId) ?? t.common.other]));
   const byCategory = new Map<string, number>();
   for (const d of dishes.values()) {
-    const name = (d.menuItemId && categoryOf.get(d.menuItemId)) || "Other";
+    const name = (d.menuItemId && categoryOf.get(d.menuItemId)) || t.common.other;
     byCategory.set(name, (byCategory.get(name) ?? 0) + d.revenue);
   }
   const categoryTotal = [...byCategory.values()].reduce((s, v) => s + v, 0);
@@ -167,9 +170,9 @@ export default async function SalesPage({ searchParams }: { searchParams: Promis
 
   const change = (d: ItemTotal) => {
     const before = prevDishes.get(d.key)?.qty ?? 0;
-    if (before === 0) return <span className="text-muted-foreground">new</span>;
+    if (before === 0) return <span className="text-muted-foreground">{sl.isNew}</span>;
     const pct = Math.round(((d.qty - before) / before) * 100);
-    if (pct === 0) return <span className="text-muted-foreground">same</span>;
+    if (pct === 0) return <span className="text-muted-foreground">{sl.same}</span>;
     return (
       <span className={cn("inline-flex items-center font-semibold", pct > 0 ? "text-success" : "text-destructive")}>
         {pct > 0 ? <ArrowUpRight className="size-4" /> : <ArrowDownRight className="size-4" />}
@@ -180,52 +183,50 @@ export default async function SalesPage({ searchParams }: { searchParams: Promis
 
   return (
     <div className="mx-auto max-w-5xl space-y-6 px-4 py-6 md:px-8 md:py-10">
-      <PageHeader title="Sales" description="What's selling, when you're busy, and what to stock up on. Cancelled orders don't count." />
+      <PageHeader title={sl.title} />
 
-      <RangeTabs basePath="/dashboard/sales" current={range} options={RANGES.map((r) => ({ value: r, label: RANGE[r].label }))} />
+      <RangeTabs basePath="/dashboard/sales" current={range} options={RANGES.map((r) => ({ value: r, label: t.dash.ranges[r] }))} />
 
       <section className="grid grid-cols-2 gap-3 md:grid-cols-4 md:gap-4">
-        <StatCard label="Sales" value={price(sales)} hint={<Delta now={sales} before={prevSales} versus={versus} />} />
-        <StatCard label="Orders" value={orders.length} hint={<Delta now={orders.length} before={prevOrders._count} versus={versus} />} />
+        <StatCard label={sl.sales} value={price(sales)} hint={<Delta now={sales} before={prevSales} versus={versus} />} />
+        <StatCard label={sl.orders} value={orders.length} hint={<Delta now={orders.length} before={prevOrders._count} versus={versus} />} />
         <StatCard
-          label="Average bill"
+          label={sl.avgBill}
           value={bills._count > 0 ? price(avgBill) : "–"}
-          hint={bills._count > 0 ? <Delta now={avgBill} before={prevAvgBill} versus={versus} /> : "No paid bills yet"}
+          hint={bills._count > 0 ? <Delta now={avgBill} before={prevAvgBill} versus={versus} /> : sl.noBills}
         />
-        <StatCard label="Dishes sold" value={itemsSold} />
+        <StatCard label={sl.dishesSold} value={itemsSold} />
       </section>
 
       {orders.length === 0 ? (
-        <EmptyState icon={TrendingUp} title="No orders in this period" description="Once orders come in, you'll see what sells and when you're busiest." />
+        <EmptyState icon={TrendingUp} title={sl.none} />
       ) : (
         <>
           <section className="space-y-3 rounded-2xl border border-border bg-card p-4 md:p-5">
-            <h2 className="text-lg font-bold text-foreground">{range === "today" ? "Sales by hour" : "Sales by day"}</h2>
+            <h2 className="text-lg font-bold text-foreground">{range === "today" ? sl.byHour : sl.byDay}</h2>
             <ColumnChart
               data={overTime}
               labelEvery={range === "30d" ? 5 : range === "today" && overTime.length > 8 ? 2 : 1}
-              labelHeading={range === "today" ? "Hour" : "Day"}
-              valueHeading="Sales"
+              labelHeading={range === "today" ? sl.hour : sl.day}
+              valueHeading={sl.sales}
+              tableLabel={sl.seeTable}
             />
           </section>
 
           <div className="grid gap-4 md:grid-cols-2">
             <section className="space-y-3 rounded-2xl border border-border bg-card p-4 md:p-5">
-              <div>
-                <h2 className="flex items-center gap-2 text-lg font-bold text-foreground">
-                  <PackagePlus className="size-5 text-primary" /> Stock up on these
-                </h2>
-                <p className="text-[15px] text-muted-foreground">Selling a lot more than before ({versus.replace("vs ", "")}).</p>
-              </div>
+              <h2 className="flex items-center gap-2 text-lg font-bold text-foreground">
+                <PackagePlus className="size-5 text-primary" /> {sl.stockUp}
+              </h2>
               {rising.length === 0 ? (
-                <p className="text-[15px] text-muted-foreground">Nothing is selling much faster than usual. Your top sellers below are the safe bet.</p>
+                <p className="text-[15px] text-muted-foreground">{sl.stockUpNone}</p>
               ) : (
                 <ul className="divide-y divide-border">
                   {rising.map((d) => (
                     <li key={d.key} className="flex items-center justify-between gap-3 py-2.5">
                       <span className="min-w-0 truncate text-base font-semibold text-foreground">{d.name}</span>
                       <span className="shrink-0 text-[15px] tabular-nums text-muted-foreground">
-                        <strong className="text-foreground">{d.qty}</strong> sold{d.before > 0 ? `, was ${d.before}` : ", new"}
+                        {d.before > 0 ? sl.soldWas(d.qty, d.before) : sl.soldNew(d.qty)}
                       </span>
                     </li>
                   ))}
@@ -234,22 +235,22 @@ export default async function SalesPage({ searchParams }: { searchParams: Promis
             </section>
 
             <section className="space-y-3 rounded-2xl border border-border bg-card p-4 md:p-5">
-              <h2 className="text-lg font-bold text-foreground">Sales by category</h2>
+              <h2 className="text-lg font-bold text-foreground">{sl.byCategory}</h2>
               <BarList rows={categoryRows} />
             </section>
           </div>
 
           <section className="space-y-3 rounded-2xl border border-border bg-card p-4 md:p-5">
-            <h2 className="text-lg font-bold text-foreground">Top sellers</h2>
+            <h2 className="text-lg font-bold text-foreground">{sl.top}</h2>
             <div className="-mx-4 overflow-x-auto px-4 md:mx-0 md:px-0">
               <table className="w-full min-w-[440px] text-left text-[15px]">
                 <thead>
                   <tr className="border-b border-border text-sm text-muted-foreground">
                     <th className="w-8 py-2 font-semibold">#</th>
-                    <th className="py-2 font-semibold">Dish</th>
-                    <th className="w-[30%] py-2 font-semibold">Sold</th>
-                    <th className="py-2 text-right font-semibold">Sales</th>
-                    <th className="py-2 text-right font-semibold">Change</th>
+                    <th className="py-2 font-semibold">{sl.colDish}</th>
+                    <th className="w-[30%] py-2 font-semibold">{sl.colSold}</th>
+                    <th className="py-2 text-right font-semibold">{sl.colSales}</th>
+                    <th className="py-2 text-right font-semibold">{sl.colChange}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -275,25 +276,22 @@ export default async function SalesPage({ searchParams }: { searchParams: Promis
           {range !== "today" && (
             <div className="grid gap-4 md:grid-cols-2">
               <section className="space-y-3 rounded-2xl border border-border bg-card p-4 md:p-5">
-                <div>
-                  <h2 className="text-lg font-bold text-foreground">Busy hours</h2>
-                  <p className="text-[15px] text-muted-foreground">Orders by time of day. Plan staff and prep around the tall ones.</p>
-                </div>
-                <ColumnChart data={busyHours} labelEvery={busyHours.length > 8 ? 3 : 1} labelHeading="Hour" valueHeading="Orders" />
+                <h2 className="text-lg font-bold text-foreground">{sl.busyHours}</h2>
+                <ColumnChart
+                  data={busyHours}
+                  labelEvery={busyHours.length > 8 ? 3 : 1}
+                  labelHeading={sl.hour}
+                  valueHeading={sl.orders}
+                  tableLabel={sl.seeTable}
+                />
               </section>
 
               <section className="space-y-3 rounded-2xl border border-border bg-card p-4 md:p-5">
-                <div>
-                  <h2 className="flex items-center gap-2 text-lg font-bold text-foreground">
-                    <Utensils className="size-5 text-muted-foreground" /> Not ordered at all
-                  </h2>
-                  <p className="text-[15px] text-muted-foreground">
-                    On the menu the whole {RANGE[range].label.toLowerCase().replace("last ", "")} and nobody ordered them. Promote them,
-                    or take them off and buy less of what goes in.
-                  </p>
-                </div>
+                <h2 className="flex items-center gap-2 text-lg font-bold text-foreground">
+                  <Utensils className="size-5 text-muted-foreground" /> {sl.notOrdered}
+                </h2>
                 {notSelling.length === 0 ? (
-                  <p className="text-[15px] text-muted-foreground">Every dish sold at least once. 👍</p>
+                  <p className="text-[15px] text-muted-foreground">{sl.allSold}</p>
                 ) : (
                   <ul className="flex flex-wrap gap-2">
                     {notSelling.map((m) => (

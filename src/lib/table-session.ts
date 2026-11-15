@@ -74,17 +74,14 @@ export async function tableAccess(tableId: string) {
   return { access: "TAKEN" as TableAccess, active, mine };
 }
 
-export const TAKEN_MESSAGE =
-  "This table is already ordering from another phone. Ask that person to add it, or tell the waiter.";
-
 /**
  * For actions that need to own the table (order, call waiter). Claims a free
- * table for this phone, or returns an error message if another phone owns it.
+ * table for this phone, or returns { error: "TAKEN" } if another phone owns it.
  * A phone that verified its number here before is linked to the session as that customer.
  */
 export async function claimTable(table: { id: string; restaurantId: string }) {
   const { access, active } = await tableAccess(table.id);
-  if (access === "TAKEN") return { error: TAKEN_MESSAGE };
+  if (access === "TAKEN") return { error: "TAKEN" as const };
   if (access === "OWNER") {
     if (active!.customerId) return { sessionId: active!.id, customerId: active!.customerId };
     const customer = await rememberedCustomer(table.restaurantId);
@@ -106,7 +103,7 @@ export async function claimTable(table: { id: string; restaurantId: string }) {
   });
   if (winner?.id !== created.id) {
     await prisma.table_sessions.update({ where: { id: created.id }, data: { endedAt: new Date(), endedReason: "LOST_RACE" } });
-    return { error: TAKEN_MESSAGE };
+    return { error: "TAKEN" as const };
   }
 
   (await cookies()).set(cookieName(table.id), `${created.id}.${secret}`, {

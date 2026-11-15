@@ -3,6 +3,7 @@ import CredentialsProvider from "next-auth/providers/credentials";
 import bcrypt from "bcryptjs";
 import prisma from "@/lib/prisma";
 import { readStaffTicket } from "@/lib/signed-token";
+import { errMsg } from "@/i18n/server";
 
 export const authOptions: NextAuthOptions = {
   providers: [
@@ -27,17 +28,17 @@ export const authOptions: NextAuthOptions = {
         if (credentials.type === "staff-ticket") {
           const phone = readStaffTicket(credentials.ticket);
           if (!phone) {
-            throw new Error("Your code has expired. Please ask for a new code.");
+            throw new Error(await errMsg("codeExpired"));
           }
           if (!credentials.userId) {
-            throw new Error("Please choose your restaurant.");
+            throw new Error(await errMsg("chooseRestaurant"));
           }
 
           const staffUser = await prisma.users.findFirst({
             where: { id: credentials.userId, phone, isActive: true, restaurantId: { not: null } },
           });
           if (!staffUser) {
-            throw new Error("You are not on this restaurant's staff list any more.");
+            throw new Error(await errMsg("notStaffHere"));
           }
 
           return {
@@ -57,13 +58,13 @@ export const authOptions: NextAuthOptions = {
           });
 
           if (!user || !user.password) {
-            throw new Error("Invalid email or password");
+            throw new Error(await errMsg("wrongEmailPassword"));
           }
 
           const isValidPassword = await bcrypt.compare(credentials.password, user.password);
 
           if (!isValidPassword) {
-            throw new Error("Invalid email or password");
+            throw new Error(await errMsg("wrongEmailPassword"));
           }
 
           return {

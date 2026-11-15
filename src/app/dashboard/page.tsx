@@ -7,7 +7,9 @@ import Link from "next/link";
 import { buttonVariants } from "@/components/ui/button";
 import { StatCard } from "@/components/dashboard/PageHeader";
 import { cn, formatPrice } from "@/lib/utils";
-import { istDayStart } from "@/lib/dates";
+import { formatDay, istDayStart } from "@/lib/dates";
+import { resolveLang } from "@/i18n/server";
+import { dict } from "@/i18n";
 
 export default async function DashboardPage() {
   const session = await getServerSession(authOptions);
@@ -21,12 +23,12 @@ export default async function DashboardPage() {
     include: { restaurants: true }
   });
 
+  const lang = await resolveLang(user?.restaurants?.defaultLang);
+  const t = dict(lang);
+  const h = t.dash.home;
+
   if (!user || !user.restaurants) {
-    return (
-      <div className="mx-auto max-w-5xl p-6 text-base text-muted-foreground">
-        We couldn&apos;t find your restaurant profile. Please contact support.
-      </div>
-    );
+    return <div className="mx-auto max-w-5xl p-6 text-base text-muted-foreground">{h.noProfile}</div>;
   }
 
   const restaurant = user.restaurants;
@@ -68,12 +70,12 @@ export default async function DashboardPage() {
 
   const firstName = user.name.split(" ")[0];
   const manage = [
-    { href: "/dashboard/menu", icon: BookOpen, title: "Menu", detail: `${activeMenuItems} of ${totalMenuItems} available` },
-    { href: "/dashboard/tables", icon: QrCode, title: "Tables & QR", detail: `${tableCount} tables` },
-    { href: "/dashboard/staff", icon: Users, title: "Staff", detail: `${staffCount} waiters` },
-    { href: "/dashboard/customers", icon: Contact, title: "Customers", detail: `${customerCount} numbers` },
-    { href: "/dashboard/sales", icon: TrendingUp, title: "Sales", detail: "What sells, what to stock" },
-    { href: "/dashboard/settings", icon: Settings, title: "Settings", detail: "Shop & WhatsApp" },
+    { href: "/dashboard/menu", icon: BookOpen, title: t.nav.menu, detail: h.menuDetail(activeMenuItems, totalMenuItems) },
+    { href: "/dashboard/tables", icon: QrCode, title: t.nav.tables, detail: h.tablesDetail(tableCount) },
+    { href: "/dashboard/staff", icon: Users, title: t.nav.staff, detail: h.staffDetail(staffCount) },
+    { href: "/dashboard/customers", icon: Contact, title: t.nav.customers, detail: h.customersDetail(customerCount) },
+    { href: "/dashboard/sales", icon: TrendingUp, title: t.nav.sales, detail: h.salesDetail },
+    { href: "/dashboard/settings", icon: Settings, title: t.nav.settings, detail: h.settingsDetail },
   ];
 
   // First-run checklist: shown until the owner has a menu and at least one table
@@ -90,7 +92,7 @@ export default async function DashboardPage() {
           )}
         </div>
         <div className="min-w-0">
-          <h1 className="truncate text-2xl font-bold tracking-tight text-foreground md:text-3xl">Namaste, {firstName}</h1>
+          <h1 className="truncate text-2xl font-bold tracking-tight text-foreground md:text-3xl">{h.greeting(firstName)}</h1>
           <p className="truncate text-base text-muted-foreground">{restaurant.name}</p>
         </div>
       </div>
@@ -98,13 +100,12 @@ export default async function DashboardPage() {
       {needsSetup && (
         <section className="space-y-4 rounded-2xl border border-[#ffd8a8] bg-primary-soft p-5">
           <div>
-            <h2 className="text-lg font-bold text-foreground">Get ready for your first order</h2>
-            <p className="text-[15px] text-muted-foreground">Two steps and customers can start ordering.</p>
+            <h2 className="text-lg font-bold text-foreground">{h.setupTitle}</h2>
           </div>
           <ol className="space-y-3">
             {[
-              { done: totalMenuItems > 0, text: "Add your dishes and prices", href: "/dashboard/menu", cta: "Add menu" },
-              { done: tableCount > 0, text: "Add tables and print QR codes", href: "/dashboard/tables", cta: "Add tables" },
+              { done: totalMenuItems > 0, text: h.setupMenu, href: "/dashboard/menu", cta: h.addMenu },
+              { done: tableCount > 0, text: h.setupTables, href: "/dashboard/tables", cta: h.addTables },
             ].map((step, i) => (
               <li key={step.href} className="flex items-center gap-3 rounded-xl bg-card p-3">
                 <span
@@ -131,26 +132,26 @@ export default async function DashboardPage() {
         <Link href="/dashboard/orders" className="rounded-2xl hover:[&>div]:border-primary">
           <StatCard
             icon={ClipboardList}
-            label="Orders today"
+            label={h.ordersToday}
             value={todaysOrders}
-            hint={todaysOrders === 0 ? "No orders yet today" : "See live orders →"}
+            hint={todaysOrders === 0 ? h.noOrdersYet : h.seeLive}
           />
         </Link>
         <Link href="/dashboard/bills" className="rounded-2xl hover:[&>div]:border-primary">
           <StatCard
             icon={TrendingUp}
-            label="Paid today"
+            label={h.paidToday}
             value={formatPrice(todaysSales._sum.totalAmount ?? 0, restaurant.currency)}
-            hint="See bills →"
+            hint={h.seeBills}
           />
         </Link>
       </section>
 
       <section className="space-y-3">
         <div className="flex items-center justify-between">
-          <h2 className="text-xl font-bold text-foreground">Manage</h2>
+          <h2 className="text-xl font-bold text-foreground">{h.manage}</h2>
           <Link href="/dashboard/menu" className={cn(buttonVariants({ variant: "ghost", size: "sm" }), "text-primary")}>
-            <PlusCircle /> Add dish
+            <PlusCircle /> {h.addDish}
           </Link>
         </div>
         <div className="grid grid-cols-2 gap-3 md:grid-cols-3 md:gap-4">
@@ -176,20 +177,20 @@ export default async function DashboardPage() {
       </section>
 
       <section className="space-y-3">
-        <h2 className="text-xl font-bold text-foreground">What customers said</h2>
+        <h2 className="text-xl font-bold text-foreground">{h.ratings}</h2>
         {totalRatings === 0 ? (
           <p className="rounded-2xl border border-border bg-card p-4 text-[15px] text-muted-foreground">
-            No ratings yet. Customers can rate their meal on their phone after the bill is paid.
+            {h.noRatings}
           </p>
         ) : (
           <div className="space-y-3 rounded-2xl border border-border bg-card p-4">
-            <p className="text-sm font-semibold text-muted-foreground">Last 30 days · {totalRatings} ratings</p>
+            <p className="text-sm font-semibold text-muted-foreground">{h.last30(totalRatings)}</p>
             <div className="grid grid-cols-3 gap-2">
               {[3, 2, 1].map((r) => (
                 <div key={r} className="flex flex-col items-center rounded-xl bg-muted/60 py-3">
                   <span className="text-2xl" aria-hidden>{faces[r - 1]}</span>
                   <span className="text-xl font-bold tabular-nums text-foreground">{countFor(r)}</span>
-                  <span className="text-xs font-semibold text-muted-foreground">{["Not good", "Okay", "Loved it"][r - 1]}</span>
+                  <span className="text-xs font-semibold text-muted-foreground">{t.customer.rate[r - 1]}</span>
                 </div>
               ))}
             </div>
@@ -201,7 +202,7 @@ export default async function DashboardPage() {
                     <div className="min-w-0">
                       <p className="text-[15px] text-foreground">{c.comment}</p>
                       <p className="text-sm text-muted-foreground">
-                        Table {c.tableNumber} · {c.createdAt.toLocaleDateString("en-IN", { day: "numeric", month: "short" })}
+                        {t.common.table(c.tableNumber)} · {formatDay(c.createdAt, lang)}
                       </p>
                     </div>
                   </li>

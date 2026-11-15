@@ -3,13 +3,14 @@ import { getServerSession } from "next-auth/next";
 import { authOptions } from "@/lib/auth";
 import prisma from "@/lib/prisma";
 import { blockUnlessApproved } from "@/lib/approval";
+import { errMsg } from "@/i18n/server";
 
 export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
     const { id } = await params;
     const session = await getServerSession(authOptions);
     if (!session?.user?.id) {
-      return NextResponse.json({ message: "Unauthorized" }, { status: 401 });
+      return NextResponse.json({ message: await errMsg("loginAgain") }, { status: 401 });
     }
 
     const user = await prisma.users.findUnique({
@@ -17,7 +18,7 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
     });
 
     if (!user || !user.restaurantId) {
-      return NextResponse.json({ message: "Restaurant not found" }, { status: 404 });
+      return NextResponse.json({ message: await errMsg("noAccess") }, { status: 404 });
     }
 
     const notApproved = await blockUnlessApproved(user.restaurantId);
@@ -32,7 +33,7 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
     });
 
     if (!existingItem) {
-      return NextResponse.json({ message: "Menu item not found" }, { status: 404 });
+      return NextResponse.json({ message: await errMsg("notFound") }, { status: 404 });
     }
 
     const body = await req.json();
@@ -55,7 +56,7 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
         where: { id: dataToUpdate.categoryId, restaurantId: user.restaurantId }
       });
       if (!category) {
-        return NextResponse.json({ message: "Invalid category" }, { status: 400 });
+        return NextResponse.json({ message: await errMsg("chooseCategory") }, { status: 400 });
       }
     }
 
@@ -68,7 +69,7 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
     return NextResponse.json(updatedItem);
   } catch (error) {
     console.error("Update menu item error:", error);
-    const errorMessage = error instanceof Error ? error.message : "Internal server error";
+    const errorMessage = await errMsg("generic");
     return NextResponse.json({ message: errorMessage }, { status: 500 });
   }
 }
@@ -78,7 +79,7 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ i
     const { id } = await params;
     const session = await getServerSession(authOptions);
     if (!session?.user?.id) {
-      return NextResponse.json({ message: "Unauthorized" }, { status: 401 });
+      return NextResponse.json({ message: await errMsg("loginAgain") }, { status: 401 });
     }
 
     const user = await prisma.users.findUnique({
@@ -86,7 +87,7 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ i
     });
 
     if (!user || !user.restaurantId) {
-      return NextResponse.json({ message: "Restaurant not found" }, { status: 404 });
+      return NextResponse.json({ message: await errMsg("noAccess") }, { status: 404 });
     }
 
     const notApproved = await blockUnlessApproved(user.restaurantId);
@@ -101,7 +102,7 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ i
     });
 
     if (!existingItem) {
-      return NextResponse.json({ message: "Menu item not found" }, { status: 404 });
+      return NextResponse.json({ message: await errMsg("notFound") }, { status: 404 });
     }
 
     // Soft delete or hard delete based on preference. Let's do soft delete for safety in production apps.
@@ -113,7 +114,7 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ i
     return NextResponse.json({ message: "Menu item deleted successfully" });
   } catch (error) {
     console.error("Delete menu item error:", error);
-    const errorMessage = error instanceof Error ? error.message : "Internal server error";
+    const errorMessage = await errMsg("generic");
     return NextResponse.json({ message: errorMessage }, { status: 500 });
   }
 }

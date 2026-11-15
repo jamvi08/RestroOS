@@ -8,9 +8,12 @@ import { cn } from "@/lib/utils";
 import { TableForm } from "@/components/tables/TableForm";
 import { QRCodeModal } from "@/components/tables/QRCodeModal";
 import { useSession } from "next-auth/react";
+import { useT } from "@/i18n/client";
 
 export default function TablesPage() {
   const { data: session } = useSession();
+  const t = useT();
+  const tb = t.dash.tables;
   const [tables, setTables] = useState<any[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   
@@ -36,8 +39,8 @@ export default function TablesPage() {
     fetchTables();
   }, []);
 
-  const handleDelete = async (id: string) => {
-    if (!window.confirm("Delete this table? Its QR code will stop working.")) return;
+  const handleDelete = async (id: string, tableNumber: string) => {
+    if (!window.confirm(tb.deleteConfirm(tableNumber))) return;
     try {
       const res = await fetch(`/api/tables/${id}`, { method: "DELETE" });
       if (res.ok) fetchTables();
@@ -63,39 +66,36 @@ export default function TablesPage() {
     OCCUPIED: "bg-primary-soft text-primary-strong",
     RESERVED: "bg-[#e7f5ff] text-[#1971c2]",
   };
-  const statusLabel: Record<string, string> = { AVAILABLE: "Free", OCCUPIED: "Occupied", RESERVED: "Reserved" };
 
   return (
     <div className="mx-auto max-w-5xl space-y-6 px-4 py-6 md:px-8 md:py-10">
       <PageHeader
-        title="Tables & QR codes"
-        description="Add each table, then print its QR code and stick it on the table."
+        title={tb.title}
         actions={
           <Button onClick={openNew}>
             <PlusCircle />
-            Add table
+            {tb.addTable}
           </Button>
         }
       />
 
       {tables.length > 0 && (
         <div className="grid grid-cols-2 gap-3 md:max-w-md md:gap-4">
-          <StatCard label="Total tables" value={tables.length} />
-          <StatCard label="Occupied now" value={activeTables} />
+          <StatCard label={tb.total} value={tables.length} />
+          <StatCard label={tb.occupied} value={activeTables} />
         </div>
       )}
 
       {isLoading ? (
-        <div className="py-20 text-center text-base text-muted-foreground">Loading tables...</div>
+        <div className="py-20 text-center text-base text-muted-foreground">{t.common.loading}</div>
       ) : tables.length === 0 ? (
         <EmptyState
           icon={QrCode}
-          title="No tables yet"
-          description="Add your first table to get its QR code. Customers scan it to see your menu and order."
+          title={tb.noTables}
           action={
             <Button onClick={openNew}>
               <PlusCircle />
-              Add first table
+              {tb.firstTable}
             </Button>
           }
         />
@@ -105,14 +105,14 @@ export default function TablesPage() {
             <article key={table.id} className="flex flex-col gap-4 rounded-2xl border border-border bg-card p-4">
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
-                  <h3 className="text-xl font-bold text-foreground">Table {table.tableNumber}</h3>
+                  <h3 className="text-xl font-bold text-foreground">{t.common.table(table.tableNumber)}</h3>
                   <p className="mt-0.5 flex items-center gap-1.5 text-[15px] text-muted-foreground">
                     <Users className="size-4" />
-                    {table.capacity} seats{table.label ? ` · ${table.label}` : ""}
+                    {t.common.seats(table.capacity)}{table.label ? ` · ${table.label}` : ""}
                   </p>
                 </div>
                 <span className={cn("shrink-0 rounded-full px-2.5 py-1 text-sm font-semibold", statusStyle[table.status] ?? "bg-muted text-muted-foreground")}>
-                  {statusLabel[table.status] ?? table.status}
+                  {tb.status[table.status] ?? table.status}
                 </span>
               </div>
 
@@ -124,12 +124,12 @@ export default function TablesPage() {
                   className="flex-1"
                 >
                   <QrCode />
-                  Show QR code
+                  {tb.showQr}
                 </Button>
-                <Button variant="ghost" size="icon-sm" aria-label={`Edit table ${table.tableNumber}`} onClick={() => { setEditingTable(table); setIsTableModalOpen(true); }}>
+                <Button variant="ghost" size="icon-sm" aria-label={`${t.common.edit} ${t.common.table(table.tableNumber)}`} onClick={() => { setEditingTable(table); setIsTableModalOpen(true); }}>
                   <Pencil />
                 </Button>
-                <Button variant="ghost" size="icon-sm" aria-label={`Delete table ${table.tableNumber}`} onClick={() => handleDelete(table.id)} className="text-destructive hover:bg-destructive-soft">
+                <Button variant="ghost" size="icon-sm" aria-label={`${t.common.delete} ${t.common.table(table.tableNumber)}`} onClick={() => handleDelete(table.id, table.tableNumber)} className="text-destructive hover:bg-destructive-soft">
                   <Trash2 />
                 </Button>
               </div>

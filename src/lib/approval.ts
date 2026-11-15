@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
+import { errMsg } from "@/i18n/server";
 
 /**
  * New restaurants stay PENDING until a super admin approves them.
@@ -18,8 +19,8 @@ export async function blockUnlessApproved(restaurantId: string) {
     {
       message:
         restaurant?.status === "REJECTED"
-          ? "This restaurant account was not approved."
-          : "Your restaurant is waiting for approval. You can use the dashboard once it is approved.",
+          ? await errMsg("noAccess")
+          : await errMsg("notApproved"),
     },
     { status: 403 }
   );

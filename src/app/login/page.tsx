@@ -10,9 +10,11 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Notice } from "@/components/ui/notice";
 import { AuthShell, FormCard } from "@/components/auth/AuthShell";
+import { useT } from "@/i18n/client";
 
 export default function LoginPage() {
   const router = useRouter();
+  const t = useT();
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [email, setEmail] = useState("");
@@ -32,7 +34,7 @@ export default function LoginPage() {
       });
 
       if (res?.error) {
-        throw new Error("Wrong email or password. Please check and try again.");
+        throw new Error(t.auth.wrongEmailPassword);
       }
 
       router.push("/dashboard");
@@ -45,27 +47,24 @@ export default function LoginPage() {
 
   return (
     <AuthShell
-      title="Login / लॉग इन"
+      title={t.auth.ownerLogin}
+      backLabel={t.common.back}
       footer={
         <>
-          New to RestroOS?{" "}
+          {t.auth.newHere}{" "}
           <Link href="/signup" className="font-semibold text-primary hover:underline">
-            Register your restaurant
+            {t.auth.registerLink}
           </Link>
         </>
       }
     >
-      <div className="space-y-1">
-        <h1 className="text-2xl font-bold text-foreground">Owner &amp; manager login</h1>
-        <p className="text-base text-muted-foreground">Use the email and password you registered with.</p>
-      </div>
 
       <FormCard>
         <form onSubmit={handleSubmit} className="flex flex-col gap-5">
           {error && <Notice>{error}</Notice>}
 
           <div className="space-y-2">
-            <Label htmlFor="email">Email</Label>
+            <Label htmlFor="email">{t.auth.email}</Label>
             <Input
               id="email"
               name="email"
@@ -79,7 +78,7 @@ export default function LoginPage() {
           </div>
 
           <div className="space-y-2">
-            <Label htmlFor="password">Password</Label>
+            <Label htmlFor="password">{t.auth.password}</Label>
             <Input
               id="password"
               name="password"
@@ -92,7 +91,7 @@ export default function LoginPage() {
           </div>
 
           <Button type="submit" size="lg" className="w-full" disabled={isLoading}>
-            {isLoading ? "Logging in..." : "Login"}
+            {isLoading ? t.auth.loggingIn : t.auth.login}
           </Button>
         </form>
       </FormCard>
@@ -104,10 +103,7 @@ export default function LoginPage() {
         <span className="inline-flex size-12 shrink-0 items-center justify-center rounded-xl bg-success-soft text-success">
           <MessageCircle className="size-6" />
         </span>
-        <span className="flex-1">
-          <span className="block text-base font-semibold text-foreground">Waiter or staff?</span>
-          <span className="block text-[15px] text-muted-foreground">Use the waiter login instead</span>
-        </span>
+        <span className="flex-1 text-base font-semibold text-foreground">{t.auth.waiterLogin}</span>
         <ChevronRight className="size-5 text-muted-foreground" />
       </Link>
     </AuthShell>

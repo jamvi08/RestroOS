@@ -6,8 +6,9 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Notice } from "@/components/ui/notice";
 import { VegMark } from "@/components/ui/veg-mark";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
-import { cn, formatPrice } from "@/lib/utils";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { cn, errorText, formatPrice } from "@/lib/utils";
+import { useT } from "@/i18n/client";
 import { send } from "./use-waiter-data";
 
 type MenuItem = {
@@ -35,6 +36,8 @@ export function AddItemsDialog({
   currency: string;
   onAdded: () => void;
 }) {
+  const t = useT();
+  const w = t.waiter;
   const [menu, setMenu] = useState<MenuItem[] | null>(null);
   const [query, setQuery] = useState("");
   const [qty, setQty] = useState<Record<string, number>>({});
@@ -47,8 +50,8 @@ export function AddItemsDialog({
     fetch("/api/menu", { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : Promise.reject()))
       .then((items: MenuItem[]) => setMenu(items))
-      .catch(() => setError("Could not load the menu. Check the internet and try again."));
-  }, [open, menu]);
+      .catch(() => setError(w.menuLoadFailed));
+  }, [open, menu, w]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -58,11 +61,11 @@ export function AddItemsDialog({
   const groups = useMemo(() => {
     const map = new Map<string, MenuItem[]>();
     for (const m of filtered) {
-      const key = m.categories?.name ?? "Other";
+      const key = m.categories?.name ?? t.common.other;
       map.set(key, [...(map.get(key) ?? []), m]);
     }
     return [...map.entries()];
-  }, [filtered]);
+  }, [filtered, t]);
 
   const lines = Object.entries(qty).filter(([, n]) => n > 0);
   const count = lines.reduce((s, [, n]) => s + n, 0);
@@ -91,7 +94,7 @@ export function AddItemsDialog({
       onAdded();
       onOpenChange(false);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not send the order.");
+      setError(errorText(err, t.common.error));
     } finally {
       setBusy(false);
     }
@@ -101,15 +104,14 @@ export function AddItemsDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="flex h-[calc(100dvh-2rem)] flex-col gap-4 overflow-hidden p-0 sm:max-w-lg">
         <DialogHeader className="px-5 pt-5">
-          <DialogTitle>Add items · Table {tableNumber}</DialogTitle>
-          <DialogDescription>Tap dishes the customer asks for. It goes to the kitchen when you send it.</DialogDescription>
+          <DialogTitle>{w.addTitle(tableNumber)}</DialogTitle>
         </DialogHeader>
 
         <div className="relative px-5">
           <Search className="pointer-events-none absolute top-1/2 left-9 size-5 -translate-y-1/2 text-muted-foreground" />
           <Input
             id="menu-search"
-            placeholder="Search dish"
+            placeholder={t.common.search}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             className="pl-11"
@@ -118,8 +120,8 @@ export function AddItemsDialog({
 
         <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-5">
           {error && <Notice>{error}</Notice>}
-          {!menu && !error && <p className="py-10 text-center text-muted-foreground">Loading menu…</p>}
-          {menu && filtered.length === 0 && <p className="py-10 text-center text-muted-foreground">No dish matches “{query}”.</p>}
+          {!menu && !error && <p className="py-10 text-center text-muted-foreground">{t.common.loading}</p>}
+          {menu && filtered.length === 0 && <p className="py-10 text-center text-muted-foreground">{w.noMatch(query)}</p>}
 
           {groups.map(([category, items]) => (
             <section key={category} className="space-y-2">
@@ -139,7 +141,7 @@ export function AddItemsDialog({
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-base font-semibold text-foreground">{m.name}</p>
                       <p className="text-sm tabular-nums text-muted-foreground">
-                        {m.isAvailable ? formatPrice(m.price, currency) : "Sold out"}
+                        {m.isAvailable ? formatPrice(m.price, currency) : t.common.soldOut}
                       </p>
                     </div>
                     {m.isAvailable &&
@@ -149,15 +151,15 @@ export function AddItemsDialog({
                           onClick={() => change(m.id, 1)}
                           className="h-10 min-w-20 rounded-xl border-[1.5px] border-primary px-4 text-base font-bold text-primary"
                         >
-                          ADD
+                          {t.common.addBtn}
                         </button>
                       ) : (
                         <div className="inline-flex items-center rounded-xl border-[1.5px] border-primary bg-primary-soft">
-                          <button type="button" aria-label={`One less ${m.name}`} onClick={() => change(m.id, -1)} className="inline-flex size-10 items-center justify-center text-primary">
+                          <button type="button" aria-label={w.oneLess(m.name)} onClick={() => change(m.id, -1)} className="inline-flex size-10 items-center justify-center text-primary">
                             <Minus className="size-4" />
                           </button>
                           <span className="min-w-6 text-center text-base font-bold tabular-nums">{n}</span>
-                          <button type="button" aria-label={`One more ${m.name}`} onClick={() => change(m.id, 1)} className="inline-flex size-10 items-center justify-center text-primary">
+                          <button type="button" aria-label={w.oneMore(m.name)} onClick={() => change(m.id, 1)} className="inline-flex size-10 items-center justify-center text-primary">
                             <Plus className="size-4" />
                           </button>
                         </div>
@@ -173,14 +175,14 @@ export function AddItemsDialog({
           {count > 0 && (
             <Input
               id="order-note"
-              placeholder="Note for kitchen (less spicy, no onion…)"
+              placeholder={w.kitchenNote}
               value={note}
               onChange={(e) => setNote(e.target.value)}
             />
           )}
           <Button size="lg" className="w-full" disabled={busy || count === 0} onClick={submit}>
             <Send />
-            {busy ? "Sending…" : count === 0 ? "Choose dishes" : `Send ${count} items · ${formatPrice(total, currency)}`}
+            {busy ? t.common.sending : count === 0 ? w.pickDishes : w.sendItems(count, formatPrice(total, currency))}
           </Button>
         </div>
       </DialogContent>

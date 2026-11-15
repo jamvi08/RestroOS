@@ -8,12 +8,13 @@ import { Label } from "@/components/ui/label";
 import { PhoneInput } from "@/components/ui/phone-input";
 import { Notice } from "@/components/ui/notice";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
-import type { Strings } from "./i18n";
+import { useT } from "@/i18n/client";
+import { errorText } from "@/lib/utils";
 
 async function postJson(url: string, body: unknown) {
   const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.message || "Something went wrong.");
+  if (!res.ok) throw new Error(data.message || "");
   return data;
 }
 
@@ -28,7 +29,6 @@ export function VerifyPhone({
   token,
   restaurantName,
   required,
-  t,
   onVerified,
 }: {
   open: boolean;
@@ -37,9 +37,10 @@ export function VerifyPhone({
   token: string;
   restaurantName: string;
   required: boolean;
-  t: Strings;
   onVerified: () => void;
 }) {
+  const T = useT();
+  const t = { ...T.common, ...T.customer };
   const [step, setStep] = useState<"PHONE" | "CODE">("PHONE");
   const [phone, setPhone] = useState("");
   const [offers, setOffers] = useState(false);
@@ -69,7 +70,7 @@ export function VerifyPhone({
       setCountdown(60);
       setStep("CODE");
     } catch (err) {
-      setError(err instanceof Error ? err.message : t.error);
+      setError(errorText(err, t.error));
     } finally {
       setBusy(false);
     }
@@ -84,7 +85,7 @@ export function VerifyPhone({
       setOtp("");
       onVerified();
     } catch (err) {
-      setError(err instanceof Error ? err.message : t.error);
+      setError(errorText(err, t.error));
     } finally {
       setBusy(false);
     }
@@ -100,10 +101,10 @@ export function VerifyPhone({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>{step === "PHONE" ? t.verifyTitle : t.codeTitle}</DialogTitle>
-          <DialogDescription>
-            {step === "PHONE" ? (required ? t.verifyRequiredDesc : t.verifyDesc) : t.codeDesc(phone)}
-          </DialogDescription>
+          <DialogTitle>{step === "PHONE" ? t.verifyTitle : t.code}</DialogTitle>
+          {(step === "CODE" || required) && (
+            <DialogDescription>{step === "PHONE" ? t.verifyRequired : t.codeSentTo(phone)}</DialogDescription>
+          )}
         </DialogHeader>
 
         {error && <Notice>{error}</Notice>}
@@ -111,7 +112,7 @@ export function VerifyPhone({
         {step === "PHONE" ? (
           <form onSubmit={sendCode} className="flex flex-col gap-4">
             <div className="space-y-2">
-              <Label htmlFor="customer-phone">{t.phoneLabel}</Label>
+              <Label htmlFor="customer-phone">{t.whatsapp}</Label>
               <PhoneInput
                 id="customer-phone"
                 placeholder="98765 43210"
@@ -132,7 +133,7 @@ export function VerifyPhone({
             </label>
             <Button type="submit" variant="success" size="lg" className="w-full" disabled={busy || phone.length !== 10}>
               <MessageCircle />
-              {busy ? t.sending : t.sendCode}
+              {busy ? t.sending : t.getCode}
             </Button>
             {!required && (
               <Button type="button" variant="ghost" size="lg" className="w-full" onClick={() => onOpenChange(false)}>
@@ -157,7 +158,7 @@ export function VerifyPhone({
               </Notice>
             )}
             <Input
-              aria-label={t.codeTitle}
+              aria-label={t.code}
               type="text"
               inputMode="numeric"
               autoComplete="one-time-code"

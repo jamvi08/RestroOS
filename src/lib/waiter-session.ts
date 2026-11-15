@@ -2,6 +2,7 @@ import { getServerSession } from "next-auth/next";
 import { redirect } from "next/navigation";
 import { authOptions } from "@/lib/auth";
 import prisma from "@/lib/prisma";
+import { resolveLang } from "@/i18n/server";
 
 /** For /waiter pages: signed-in, active staff of an approved restaurant, or bounce to login. */
 export async function requireWaiterPage() {
@@ -14,7 +15,7 @@ export async function requireWaiterPage() {
       role: true,
       isActive: true,
       phone: true,
-      restaurants: { select: { name: true, currency: true, status: true } },
+      restaurants: { select: { name: true, currency: true, status: true, defaultLang: true } },
     },
   });
 
@@ -28,6 +29,7 @@ export async function requireWaiterPage() {
     : 0;
 
   return {
+    lang: await resolveLang(user.restaurants.defaultLang),
     currency: user.restaurants.currency,
     header: {
       restaurantName: user.restaurants.name,

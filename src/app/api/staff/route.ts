@@ -3,13 +3,14 @@ import { getServerSession } from "next-auth/next";
 import { authOptions } from "@/lib/auth";
 import prisma from "@/lib/prisma";
 import { blockUnlessApproved } from "@/lib/approval";
+import { errMsg } from "@/i18n/server";
 
 // GET /api/staff - List all staff for the manager's restaurant
 export async function GET(req: NextRequest) {
   try {
     const session = await getServerSession(authOptions);
     if (!session?.user?.id) {
-      return NextResponse.json({ message: "Unauthorized" }, { status: 401 });
+      return NextResponse.json({ message: await errMsg("loginAgain") }, { status: 401 });
     }
 
     const currentUser = await prisma.users.findUnique({
@@ -18,7 +19,7 @@ export async function GET(req: NextRequest) {
     });
 
     if (!currentUser || !currentUser.restaurantId) {
-      return NextResponse.json({ message: "Restaurant not found" }, { status: 404 });
+      return NextResponse.json({ message: await errMsg("noAccess") }, { status: 404 });
     }
 
     const notApproved = await blockUnlessApproved(currentUser.restaurantId);
@@ -43,7 +44,7 @@ export async function GET(req: NextRequest) {
     return NextResponse.json(staff);
   } catch (error: any) {
     console.error("Error fetching staff:", error);
-    return NextResponse.json({ message: "Internal server error" }, { status: 500 });
+    return NextResponse.json({ message: await errMsg("generic") }, { status: 500 });
   }
 }
 
@@ -52,7 +53,7 @@ export async function POST(req: NextRequest) {
   try {
     const session = await getServerSession(authOptions);
     if (!session?.user?.id) {
-      return NextResponse.json({ message: "Unauthorized" }, { status: 401 });
+      return NextResponse.json({ message: await errMsg("loginAgain") }, { status: 401 });
     }
 
     const currentUser = await prisma.users.findUnique({
@@ -61,7 +62,7 @@ export async function POST(req: NextRequest) {
     });
 
     if (!currentUser || !currentUser.restaurantId) {
-      return NextResponse.json({ message: "Restaurant not found" }, { status: 404 });
+      return NextResponse.json({ message: await errMsg("noAccess") }, { status: 404 });
     }
 
     const notApproved = await blockUnlessApproved(currentUser.restaurantId);
@@ -70,7 +71,7 @@ export async function POST(req: NextRequest) {
     // Only Admin or Manager can manage staff
     if (currentUser.role !== "ADMIN" && currentUser.role !== "MANAGER") {
       return NextResponse.json(
-        { message: "Only managers and admins can add staff members." },
+        { message: await errMsg("onlyManagers") },
         { status: 403 }
       );
     }
@@ -80,7 +81,7 @@ export async function POST(req: NextRequest) {
 
     if (!name || !phone) {
       return NextResponse.json(
-        { message: "Name and phone number are required." },
+        { message: await errMsg("nameAndPhone") },
         { status: 400 }
       );
     }
@@ -88,7 +89,7 @@ export async function POST(req: NextRequest) {
     const cleanedPhone = phone.replace(/\D/g, "").slice(-10);
     if (cleanedPhone.length !== 10) {
       return NextResponse.json(
-        { message: "Please provide a valid 10-digit mobile number." },
+        { message: await errMsg("invalidPhone") },
         { status: 400 }
       );
     }
@@ -100,7 +101,7 @@ export async function POST(req: NextRequest) {
 
     if (existing) {
       return NextResponse.json(
-        { message: "A staff member with this phone number already exists in your restaurant." },
+        { message: await errMsg("staffExists") },
         { status: 409 }
       );
     }
@@ -130,7 +131,7 @@ export async function POST(req: NextRequest) {
   } catch (error: any) {
     console.error("Error creating staff:", error);
     return NextResponse.json(
-      { message: error.message || "Failed to add staff member" },
+      { message: await errMsg("generic") },
       { status: 500 }
     );
   }

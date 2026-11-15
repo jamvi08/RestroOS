@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { MANAGER_ROLES, requireStaff } from "@/lib/staff-auth";
 import { istDateKey } from "@/lib/dates";
+import { errMsg } from "@/i18n/server";
 
 // GET /api/dashboard/customers/export - CSV of customers who said yes to offers on WhatsApp.
 // Only those: numbers collected for e-bills alone aren't for marketing.
@@ -41,6 +42,6 @@ export async function GET() {
     });
   } catch (error) {
     console.error("Customer export error:", error);
-    return NextResponse.json({ message: "Could not export customers." }, { status: 500 });
+    return NextResponse.json({ message: await errMsg("generic") }, { status: 500 });
   }
 }

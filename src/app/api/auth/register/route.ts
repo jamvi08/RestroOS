@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
 import prisma from "@/lib/prisma";
+import { errMsg } from "@/i18n/server";
 
 export async function POST(req: Request) {
   try {
@@ -9,11 +10,11 @@ export async function POST(req: Request) {
     const email = typeof body.email === "string" ? body.email.toLowerCase().trim() : "";
 
     if (!email || !password || !restaurantName || !ownerName || !phone || !address) {
-      return NextResponse.json({ message: "Please fill in all the fields." }, { status: 400 });
+      return NextResponse.json({ message: await errMsg("fillAll") }, { status: 400 });
     }
 
     if (String(password).length < 8) {
-      return NextResponse.json({ message: "Password must be at least 8 characters." }, { status: 400 });
+      return NextResponse.json({ message: await errMsg("passwordShort") }, { status: 400 });
     }
 
     // Check if user already exists
@@ -22,7 +23,7 @@ export async function POST(req: Request) {
     });
 
     if (existingUser) {
-      return NextResponse.json({ message: "An account with this email already exists. Try logging in." }, { status: 409 });
+      return NextResponse.json({ message: await errMsg("emailExists") }, { status: 409 });
     }
 
     // Hash password
@@ -60,7 +61,7 @@ export async function POST(req: Request) {
   } catch (error) {
     console.error("Registration error:", error);
     return NextResponse.json(
-      { message: "Internal server error" },
+      { message: await errMsg("generic") },
       { status: 500 }
     );
   }

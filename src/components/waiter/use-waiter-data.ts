@@ -4,6 +4,7 @@ import { useEffect, useRef } from "react";
 import { playChime } from "@/lib/alert-sound";
 import type { BoardAlert, BoardTable } from "@/lib/board";
 import { usePoll } from "@/lib/use-poll";
+import type { Dict } from "@/i18n";
 
 export { usePoll };
 
@@ -38,14 +39,20 @@ export async function send(url: string, body: unknown, method: "POST" | "PATCH" 
     body: JSON.stringify(body),
   });
   const json = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(json.message || "Something went wrong. Please try again.");
+  if (!res.ok) throw new Error(json.message || "");
   return json;
 }
 
-export function minutesAgo(iso: string, now: number) {
+/** "5 min ago" in the screen's language. */
+export function minutesAgo(iso: string, now: number, time: Dict["time"]) {
   const mins = Math.max(0, Math.floor((now - new Date(iso).getTime()) / 60000));
-  if (mins < 1) return "just now";
-  if (mins < 60) return `${mins} min ago`;
-  const hrs = Math.floor(mins / 60);
-  return `${hrs} hr ${mins % 60} min ago`;
+  if (mins < 1) return time.justNow;
+  if (mins < 60) return time.minAgo(mins);
+  return time.hrAgo(Math.floor(mins / 60), mins % 60);
+}
+
+/** "25 min" / "1 hr 5 min": how long a table has been sitting. */
+export function duration(iso: string, now: number, time: Dict["time"]) {
+  const mins = Math.max(0, Math.floor((now - new Date(iso).getTime()) / 60000));
+  return mins < 60 ? time.mins(mins) : time.hrs(Math.floor(mins / 60), mins % 60);
 }

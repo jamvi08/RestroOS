@@ -3,12 +3,13 @@ import { getServerSession } from "next-auth/next";
 import { authOptions } from "@/lib/auth";
 import prisma from "@/lib/prisma";
 import { blockUnlessApproved } from "@/lib/approval";
+import { errMsg } from "@/i18n/server";
 
 export async function GET(req: Request) {
   try {
     const session = await getServerSession(authOptions);
     if (!session?.user?.id) {
-      return NextResponse.json({ message: "Unauthorized" }, { status: 401 });
+      return NextResponse.json({ message: await errMsg("loginAgain") }, { status: 401 });
     }
 
     const user = await prisma.users.findUnique({
@@ -16,7 +17,7 @@ export async function GET(req: Request) {
     });
 
     if (!user || !user.restaurantId) {
-      return NextResponse.json({ message: "Restaurant not found" }, { status: 404 });
+      return NextResponse.json({ message: await errMsg("noAccess") }, { status: 404 });
     }
 
     const notApproved = await blockUnlessApproved(user.restaurantId);
@@ -40,7 +41,7 @@ export async function GET(req: Request) {
     return NextResponse.json(menuItems);
   } catch (error) {
     console.error("Fetch menu items error:", error);
-    return NextResponse.json({ message: "Internal server error" }, { status: 500 });
+    return NextResponse.json({ message: await errMsg("generic") }, { status: 500 });
   }
 }
 
@@ -48,7 +49,7 @@ export async function POST(req: Request) {
   try {
     const session = await getServerSession(authOptions);
     if (!session?.user?.id) {
-      return NextResponse.json({ message: "Unauthorized" }, { status: 401 });
+      return NextResponse.json({ message: await errMsg("loginAgain") }, { status: 401 });
     }
 
     const user = await prisma.users.findUnique({
@@ -56,7 +57,7 @@ export async function POST(req: Request) {
     });
 
     if (!user || !user.restaurantId) {
-      return NextResponse.json({ message: "Restaurant not found" }, { status: 404 });
+      return NextResponse.json({ message: await errMsg("noAccess") }, { status: 404 });
     }
 
     const notApproved = await blockUnlessApproved(user.restaurantId);
@@ -66,7 +67,7 @@ export async function POST(req: Request) {
     const { name, description, price, categoryId, imageUrl, isVeg, isSpicy, isAvailable } = body;
 
     if (!name || !price || !categoryId) {
-      return NextResponse.json({ message: "Name, price, and category are required" }, { status: 400 });
+      return NextResponse.json({ message: await errMsg("dishFieldsNeeded") }, { status: 400 });
     }
 
     // Verify the category belongs to this restaurant
@@ -78,7 +79,7 @@ export async function POST(req: Request) {
     });
 
     if (!category) {
-      return NextResponse.json({ message: "Invalid category" }, { status: 400 });
+      return NextResponse.json({ message: await errMsg("chooseCategory") }, { status: 400 });
     }
 
     const menuItem = await prisma.menu_items.create({
@@ -101,6 +102,6 @@ export async function POST(req: Request) {
     return NextResponse.json(menuItem, { status: 201 });
   } catch (error) {
     console.error("Create menu item error:", error);
-    return NextResponse.json({ message: "Internal server error" }, { status: 500 });
+    return NextResponse.json({ message: await errMsg("generic") }, { status: 500 });
   }
 }

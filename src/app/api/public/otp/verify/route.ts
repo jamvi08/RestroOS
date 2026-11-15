@@ -4,6 +4,7 @@ import { findTableByQr } from "@/lib/table-access";
 import { claimTable, linkCustomer } from "@/lib/table-session";
 import { cleanPhone, consumeOtp, CUSTOMER_OTP_PURPOSE } from "@/lib/otp";
 import { maskPhone, rememberCustomer } from "@/lib/customer";
+import { errMsg, resolveLang } from "@/i18n/server";
 
 // POST /api/public/otp/verify { slug, token, phone, otp, offers }
 // The customer proved the number: this phone now owns the table as that customer,
@@ -13,12 +14,12 @@ export async function POST(req: NextRequest) {
     const body = await req.json();
     const table = await findTableByQr(body.slug, body.token);
     if (!table) {
-      return NextResponse.json({ message: "This QR code is not valid any more. Please scan the table QR again." }, { status: 404 });
+      return NextResponse.json({ message: await errMsg("qrInvalid") }, { status: 404 });
     }
 
     const phone = cleanPhone(body.phone);
     if (phone.length !== 10 || typeof body.otp !== "string" || !body.otp) {
-      return NextResponse.json({ message: "Mobile number and code are required." }, { status: 400 });
+      return NextResponse.json({ message: await errMsg("phoneAndCode") }, { status: 400 });
     }
 
     const otpError = await consumeOtp(phone, CUSTOMER_OTP_PURPOSE, body.otp);
@@ -26,15 +27,17 @@ export async function POST(req: NextRequest) {
 
     const claim = await claimTable(table);
     if ("error" in claim) {
-      return NextResponse.json({ message: claim.error, code: "TABLE_TAKEN" }, { status: 403 });
+      return NextResponse.json({ message: await errMsg("tableTaken"), code: "TABLE_TAKEN" }, { status: 403 });
     }
 
     // Offers need a clear yes from the customer; leaving the box empty never turns off an earlier yes
     const offers = body.offers === true;
+    // Their e-bill comes in the language they're reading the menu in
+    const lang = await resolveLang();
     const customer = await prisma.customers.upsert({
       where: { restaurantId_phone: { restaurantId: table.restaurantId, phone } },
-      create: { restaurantId: table.restaurantId, phone, offersOptIn: offers },
-      update: offers ? { offersOptIn: true } : {},
+      create: { restaurantId: table.restaurantId, phone, offersOptIn: offers, lang },
+      update: { lang, ...(offers && { offersOptIn: true }) },
       select: { id: true },
     });
 
@@ -44,6 +47,6 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ success: true, phone: maskPhone(phone) });
   } catch (error) {
     console.error("Customer verify error:", error);
-    return NextResponse.json({ message: "Could not check the code. Please try again." }, { status: 500 });
+    return NextResponse.json({ message: await errMsg("checkCodeFailed") }, { status: 500 });
   }
 }

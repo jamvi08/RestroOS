@@ -4,6 +4,7 @@ import { getServerSession } from "next-auth/next";
 import { authOptions } from "@/lib/auth";
 import { blockUnlessApproved } from "@/lib/approval";
 import prisma from "@/lib/prisma";
+import { errMsg } from "@/i18n/server";
 
 const s3Client = new S3Client({
   region: "auto",
@@ -18,7 +19,7 @@ export async function POST(req: Request) {
   try {
     const session = await getServerSession(authOptions);
     if (!session?.user?.id) {
-      return NextResponse.json({ message: "Unauthorized" }, { status: 401 });
+      return NextResponse.json({ message: await errMsg("loginAgain") }, { status: 401 });
     }
 
     const user = await prisma.users.findUnique({
@@ -26,7 +27,7 @@ export async function POST(req: Request) {
       select: { restaurantId: true },
     });
     if (!user?.restaurantId) {
-      return NextResponse.json({ message: "Restaurant not found" }, { status: 404 });
+      return NextResponse.json({ message: await errMsg("noAccess") }, { status: 404 });
     }
     const notApproved = await blockUnlessApproved(user.restaurantId);
     if (notApproved) return notApproved;
@@ -35,7 +36,7 @@ export async function POST(req: Request) {
     const file = formData.get("file") as File;
 
     if (!file) {
-      return NextResponse.json({ message: "No file provided" }, { status: 400 });
+      return NextResponse.json({ message: await errMsg("chooseFile") }, { status: 400 });
     }
 
     const buffer = Buffer.from(await file.arrayBuffer());
@@ -55,6 +56,6 @@ export async function POST(req: Request) {
     return NextResponse.json({ url: publicUrl });
   } catch (error) {
     console.error("Upload error:", error);
-    return NextResponse.json({ message: "Failed to upload file" }, { status: 500 });
+    return NextResponse.json({ message: await errMsg("uploadFailed") }, { status: 500 });
   }
 }

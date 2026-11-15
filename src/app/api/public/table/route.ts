@@ -4,6 +4,7 @@ import { findTableByQr } from "@/lib/table-access";
 import { billFor, openOrderWhere } from "@/lib/orders";
 import { RATING_WINDOW_MS, tableAccess } from "@/lib/table-session";
 import { maskPhone, rememberedCustomer } from "@/lib/customer";
+import { errMsg } from "@/i18n/server";
 
 // GET /api/public/table?slug=&token=
 // For the phone that owns the table: what's been ordered, the running bill and
@@ -14,7 +15,7 @@ export async function GET(req: NextRequest) {
     const params = req.nextUrl.searchParams;
     const table = await findTableByQr(params.get("slug"), params.get("token"));
     if (!table) {
-      return NextResponse.json({ message: "This QR code is not valid any more." }, { status: 404 });
+      return NextResponse.json({ message: await errMsg("qrInvalid") }, { status: 404 });
     }
 
     const { access, active, mine } = await tableAccess(table.id);
@@ -78,6 +79,6 @@ export async function GET(req: NextRequest) {
     });
   } catch (error) {
     console.error("Table status error:", error);
-    return NextResponse.json({ message: "Could not load your order." }, { status: 500 });
+    return NextResponse.json({ message: await errMsg("loadFailed") }, { status: 500 });
   }
 }

@@ -16,7 +16,8 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { PageHeader, StatCard, EmptyState } from "@/components/dashboard/PageHeader";
-import { cn } from "@/lib/utils";
+import { cn, errorText } from "@/lib/utils";
+import { useT } from "@/i18n/client";
 
 interface StaffMember {
   id: string;
@@ -29,6 +30,8 @@ interface StaffMember {
 }
 
 export default function StaffPage() {
+  const t = useT();
+  const st = t.dash.staff;
   const [staffList, setStaffList] = useState<StaffMember[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
@@ -69,7 +72,7 @@ export default function StaffPage() {
     // Validate 10-digit phone
     const cleaned = formData.phone.replace(/\D/g, "").slice(-10);
     if (cleaned.length !== 10) {
-      setError("Please enter a valid 10-digit mobile number.");
+      setError(t.err.invalidPhone);
       setIsSubmitting(false);
       return;
     }
@@ -88,14 +91,14 @@ export default function StaffPage() {
       const data = await res.json();
 
       if (!res.ok) {
-        throw new Error(data.message || "Failed to add staff member");
+        throw new Error(data.message || "");
       }
 
       setIsAddModalOpen(false);
       setFormData({ name: "", phone: "", role: "WAITER" });
       fetchStaff();
-    } catch (err: any) {
-      setError(err.message);
+    } catch (err) {
+      setError(errorText(err, t.common.error));
     } finally {
       setIsSubmitting(false);
     }
@@ -118,7 +121,7 @@ export default function StaffPage() {
   };
 
   const handleDeleteStaff = async (id: string, name: string) => {
-    if (!window.confirm(`Remove ${name}? They won't be able to log in any more.`)) return;
+    if (!window.confirm(st.removeConfirm(name))) return;
 
     try {
       const res = await fetch(`/api/staff/${id}`, { method: "DELETE" });
@@ -143,39 +146,37 @@ export default function StaffPage() {
     MANAGER: "bg-[#e7f5ff] text-[#1971c2]",
     WAITER: "bg-success-soft text-success",
   };
-  const roleLabel: Record<StaffMember["role"], string> = { ADMIN: "Admin", MANAGER: "Manager", WAITER: "Waiter" };
+  const roleLabel: Record<StaffMember["role"], string> = { ADMIN: t.auth.roleOwner, MANAGER: t.auth.roleManager, WAITER: t.auth.roleWaiter };
 
   return (
     <div className="mx-auto max-w-5xl space-y-6 px-4 py-6 md:px-8 md:py-10">
       <PageHeader
-        title="Staff"
-        description="Add your waiters' WhatsApp numbers. They log in with that number and a code we send on WhatsApp. No password to remember."
+        title={st.title}
         actions={
           <Button onClick={openAdd}>
             <UserPlus />
-            Add staff
+            {st.addStaff}
           </Button>
         }
       />
 
       {staffList.length > 0 && (
         <div className="grid grid-cols-2 gap-3 md:max-w-md md:gap-4">
-          <StatCard label="Total staff" value={totalStaff} />
-          <StatCard label="Waiters who can log in" value={activeWaiters} />
+          <StatCard label={st.total} value={totalStaff} />
+          <StatCard label={st.canLogin} value={activeWaiters} />
         </div>
       )}
 
       {isLoading ? (
-        <div className="py-20 text-center text-base text-muted-foreground">Loading staff...</div>
+        <div className="py-20 text-center text-base text-muted-foreground">{t.common.loading}</div>
       ) : staffList.length === 0 ? (
         <EmptyState
           icon={Users}
-          title="No staff yet"
-          description="Add a waiter's WhatsApp number. They can then log in on their own phone and take orders."
+          title={st.noStaff}
           action={
             <Button onClick={openAdd}>
               <UserPlus />
-              Add first waiter
+              {st.firstWaiter}
             </Button>
           }
         />
@@ -199,13 +200,13 @@ export default function StaffPage() {
                   </div>
                   <p className="mt-0.5 flex items-center gap-1.5 text-[15px] tabular-nums text-muted-foreground">
                     <MessageCircle className="size-4 text-success" />
-                    {staff.phone ? `+91 ${staff.phone}` : staff.email || "No phone number"}
+                    {staff.phone ? `+91 ${staff.phone}` : staff.email || st.noPhone}
                   </p>
                 </div>
                 <Button
                   variant="ghost"
                   size="icon-sm"
-                  aria-label={`Remove ${staff.name}`}
+                  aria-label={`${t.common.remove} ${staff.name}`}
                   onClick={() => handleDeleteStaff(staff.id, staff.name)}
                   className="text-destructive hover:bg-destructive-soft"
                 >
@@ -222,7 +223,7 @@ export default function StaffPage() {
                   className="inline-flex items-center gap-2 text-sm font-semibold"
                 >
                   <span className={staff.isActive ? "text-success" : "text-muted-foreground"}>
-                    {staff.isActive ? "Can log in" : "Blocked"}
+                    {staff.isActive ? st.canLogin : st.blocked}
                   </span>
                   <span
                     className={cn(
@@ -248,17 +249,15 @@ export default function StaffPage() {
       <Dialog open={isAddModalOpen} onOpenChange={setIsAddModalOpen}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Add staff</DialogTitle>
-            <DialogDescription>
-              They open the waiter login on their phone, type this number and enter the code we send on WhatsApp.
-            </DialogDescription>
+            <DialogTitle>{st.addTitle}</DialogTitle>
+            <DialogDescription>{st.addHint}</DialogDescription>
           </DialogHeader>
 
           <form onSubmit={handleAddStaff} className="flex flex-col gap-5">
             {error && <Notice>{error}</Notice>}
 
             <div className="space-y-2">
-              <Label htmlFor="staff-name">Name</Label>
+              <Label htmlFor="staff-name">{st.name}</Label>
               <Input
                 id="staff-name"
                 placeholder="Rahul Sharma"
@@ -269,7 +268,7 @@ export default function StaffPage() {
             </div>
 
             <div className="space-y-2">
-              <Label htmlFor="staff-phone">WhatsApp number</Label>
+              <Label htmlFor="staff-phone">{t.common.whatsapp}</Label>
               <PhoneInput
                 id="staff-phone"
                 placeholder="98765 43210"
@@ -280,11 +279,11 @@ export default function StaffPage() {
             </div>
 
             <fieldset className="space-y-2">
-              <legend className="mb-2 text-[15px] font-semibold text-foreground">Role</legend>
+              <legend className="mb-2 text-[15px] font-semibold text-foreground">{st.role}</legend>
               <div className="grid grid-cols-2 gap-3">
                 {[
-                  { value: "WAITER", label: "Waiter" },
-                  { value: "MANAGER", label: "Manager" },
+                  { value: "WAITER", label: t.auth.roleWaiter },
+                  { value: "MANAGER", label: t.auth.roleManager },
                 ].map((r) => (
                   <label
                     key={r.value}
@@ -306,10 +305,10 @@ export default function StaffPage() {
 
             <DialogFooter>
               <Button type="button" variant="outline" onClick={() => setIsAddModalOpen(false)}>
-                Cancel
+                {t.common.cancel}
               </Button>
               <Button type="submit" disabled={isSubmitting}>
-                {isSubmitting ? "Adding..." : "Add staff"}
+                {isSubmitting ? st.adding : t.common.add}
               </Button>
             </DialogFooter>
           </form>

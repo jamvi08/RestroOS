@@ -112,6 +112,8 @@ model restaurants {
   customerOtp      CustomerOtpMode    @default(OFF)
   /// Last bill number handed out; bills are numbered 1, 2, 3… per restaurant
   billCounter      Int                @default(0)
+  /// Screen language for customers and staff who haven't picked one: en, hi, mr or hinglish
+  defaultLang      String             @default("en")
   createdAt        DateTime           @default(now())
   updatedAt        DateTime           @updatedAt
   bills            bills[]
@@ -302,6 +304,8 @@ model customers {
   phone          String
   /// Ticked "Send me offers on WhatsApp"
   offersOptIn    Boolean          @default(false)
+  /// Language they used on the menu; WhatsApp bills go out in it (en, hi, mr or hinglish)
+  lang           String           @default("en")
   createdAt      DateTime         @default(now())
   lastSeenAt     DateTime         @default(now())
   restaurants    restaurants      @relation(fields: [restaurantId], references: [id], onDelete: Cascade)

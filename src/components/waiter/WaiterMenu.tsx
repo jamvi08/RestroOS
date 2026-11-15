@@ -5,7 +5,8 @@ import { Search } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Notice } from "@/components/ui/notice";
 import { VegMark } from "@/components/ui/veg-mark";
-import { cn, formatPrice } from "@/lib/utils";
+import { cn, errorText, formatPrice } from "@/lib/utils";
+import { useT } from "@/i18n/client";
 import { WaiterHeader, type WaiterHeaderInfo } from "./WaiterHeader";
 import { send } from "./use-waiter-data";
 
@@ -20,6 +21,7 @@ type MenuItem = {
 
 /** "Dal khatam" — mark dishes sold out so customers can't order them from the QR menu. */
 export function WaiterMenu({ header, currency }: { header: WaiterHeaderInfo; currency: string }) {
+  const t = useT();
   const [menu, setMenu] = useState<MenuItem[] | null>(null);
   const [query, setQuery] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -29,8 +31,8 @@ export function WaiterMenu({ header, currency }: { header: WaiterHeaderInfo; cur
     fetch("/api/menu", { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : Promise.reject()))
       .then(setMenu)
-      .catch(() => setError("Could not load the menu. Check the internet and try again."));
-  }, []);
+      .catch(() => setError(t.waiter.menuLoadFailed));
+  }, [t]);
 
   const shown = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -46,7 +48,7 @@ export function WaiterMenu({ header, currency }: { header: WaiterHeaderInfo; cur
       await send(`/api/menu/${item.id}`, { isAvailable: !item.isAvailable }, "PUT");
       setMenu((m) => m?.map((x) => (x.id === item.id ? { ...x, isAvailable: !x.isAvailable } : x)) ?? null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not update the dish.");
+      setError(errorText(err, t.common.error));
     } finally {
       setBusyId(null);
     }
@@ -59,20 +61,20 @@ export function WaiterMenu({ header, currency }: { header: WaiterHeaderInfo; cur
       <WaiterHeader {...header} />
       <main className="mx-auto max-w-3xl space-y-4 px-4 py-4 pb-10">
         <div>
-          <h1 className="text-xl font-bold text-foreground">Sold out dishes</h1>
-          <p className="text-[15px] text-muted-foreground">
-            When the kitchen runs out, switch the dish off. Customers won&apos;t be able to order it.
-            {soldOutCount > 0 && <strong className="text-foreground"> {soldOutCount} sold out now.</strong>}
-          </p>
+          <h1 className="text-xl font-bold text-foreground">
+            {t.waiter.soldOutTitle}
+            {soldOutCount > 0 && <span className="text-destructive"> · {t.waiter.soldOutCount(soldOutCount)}</span>}
+          </h1>
+          <p className="text-[15px] text-muted-foreground">{t.waiter.soldOutHint}</p>
         </div>
 
         <div className="relative">
           <Search className="pointer-events-none absolute top-1/2 left-4 size-5 -translate-y-1/2 text-muted-foreground" />
-          <Input id="soldout-search" placeholder="Search dish" value={query} onChange={(e) => setQuery(e.target.value)} className="pl-11" />
+          <Input id="soldout-search" placeholder={t.common.search} value={query} onChange={(e) => setQuery(e.target.value)} className="pl-11" />
         </div>
 
         {error && <Notice>{error}</Notice>}
-        {!menu && !error && <p className="py-10 text-center text-muted-foreground">Loading menu…</p>}
+        {!menu && !error && <p className="py-10 text-center text-muted-foreground">{t.common.loading}</p>}
 
         <ul className="space-y-2">
           {shown.map((m) => (
@@ -92,11 +94,11 @@ export function WaiterMenu({ header, currency }: { header: WaiterHeaderInfo; cur
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-base font-semibold text-foreground">{m.name}</span>
                   <span className="text-sm text-muted-foreground">
-                    {m.categories?.name ?? "Other"} · {formatPrice(m.price, currency)}
+                    {m.categories?.name ?? t.common.other} · {formatPrice(m.price, currency)}
                   </span>
                 </span>
                 <span className={cn("text-sm font-bold", m.isAvailable ? "text-success" : "text-destructive")}>
-                  {m.isAvailable ? "Available" : "Sold out"}
+                  {m.isAvailable ? t.common.available : t.common.soldOut}
                 </span>
                 <span className={cn("relative inline-flex h-7 w-12 shrink-0 items-center rounded-full transition-colors", m.isAvailable ? "bg-success" : "bg-input")}>
                   <span className={cn("absolute size-6 rounded-full bg-white shadow transition-transform", m.isAvailable ? "translate-x-[22px]" : "translate-x-0.5")} />

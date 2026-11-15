@@ -7,10 +7,10 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { VegMark } from "@/components/ui/veg-mark";
 import { Notice } from "@/components/ui/notice";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from "@/components/ui/dialog";
-import { cn, formatPrice } from "@/lib/utils";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
+import { cn, errorText, formatPrice } from "@/lib/utils";
 import { usePoll } from "@/lib/use-poll";
-import { STRINGS, type Lang } from "./i18n";
+import { LangPicker, useT } from "@/i18n/client";
 import { VerifyPhone } from "./VerifyPhone";
 
 interface Category {
@@ -75,17 +75,17 @@ interface TableStatus {
 }
 
 const HELP_ICONS: Record<RequestType, string> = { CALL_WAITER: "🙋", WATER: "💧", BILL: "🧾" };
-const LANG_KEY = "restro.lang";
 const SKIPPED_KEY = "restro.skipVerify";
 
 function QuantityStepper({ quantity, onChange, label }: { quantity: number; onChange: (delta: number) => void; label: string }) {
+  const t = useT().customer;
   return (
     <div className="inline-flex items-center rounded-xl border-[1.5px] border-primary bg-primary-soft">
-      <button type="button" onClick={() => onChange(-1)} aria-label={`One less ${label}`} className="inline-flex size-10 items-center justify-center rounded-l-xl text-primary hover:bg-[#ffe8cc]">
+      <button type="button" onClick={() => onChange(-1)} aria-label={t.oneLess(label)} className="inline-flex size-10 items-center justify-center rounded-l-xl text-primary hover:bg-[#ffe8cc]">
         <Minus className="size-4" />
       </button>
       <span className="min-w-7 text-center text-base font-bold tabular-nums text-foreground">{quantity}</span>
-      <button type="button" onClick={() => onChange(1)} aria-label={`One more ${label}`} className="inline-flex size-10 items-center justify-center rounded-r-xl text-primary hover:bg-[#ffe8cc]">
+      <button type="button" onClick={() => onChange(1)} aria-label={t.oneMore(label)} className="inline-flex size-10 items-center justify-center rounded-r-xl text-primary hover:bg-[#ffe8cc]">
         <Plus className="size-4" />
       </button>
     </div>
@@ -95,13 +95,13 @@ function QuantityStepper({ quantity, onChange, label }: { quantity: number; onCh
 async function postJson(url: string, body: unknown) {
   const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw Object.assign(new Error(data.message || "Something went wrong."), { code: data.code as string | undefined });
+  if (!res.ok) throw Object.assign(new Error(data.message || ""), { code: data.code as string | undefined });
   return data;
 }
 
 export function MenuDisplay({ restaurant, slug, token, tableNumber, categories, menuItems }: MenuDisplayProps) {
-  const [lang, setLang] = useState<Lang>("en");
-  const t = STRINGS[lang];
+  const T = useT();
+  const t = { ...T.common, ...T.customer };
 
   const [activeCategory, setActiveCategory] = useState<string>(categories[0]?.id || "");
   const [vegOnly, setVegOnly] = useState(false);
@@ -122,27 +122,6 @@ export function MenuDisplay({ restaurant, slug, token, tableNumber, categories, 
   // Customer closed the WhatsApp sheet this visit: don't pop it up again by itself
   const [verifySkipped, setVerifySkipped] = useState(false);
   const [orderAfterVerify, setOrderAfterVerify] = useState(false);
-
-  // Remember the customer's language on this phone (after mount: no localStorage on the server)
-  useEffect(() => {
-    try {
-      const saved = localStorage.getItem(LANG_KEY);
-      // eslint-disable-next-line react-hooks/set-state-in-effect -- one-time sync from browser storage
-      if (saved === "hi" || saved === "en") setLang(saved);
-    } catch {
-      // storage blocked: stay in English
-    }
-  }, []);
-
-  const toggleLang = () => {
-    const next = lang === "en" ? "hi" : "en";
-    setLang(next);
-    try {
-      localStorage.setItem(LANG_KEY, next);
-    } catch {
-      // not critical
-    }
-  };
 
   const status = usePoll<TableStatus>(`/api/public/table?slug=${encodeURIComponent(slug)}&token=${encodeURIComponent(token)}`, 8000);
   const access = status.data?.access ?? "FREE";
@@ -214,9 +193,9 @@ export function MenuDisplay({ restaurant, slug, token, tableNumber, categories, 
   const totalPrice = cartItems.reduce((acc, c) => acc + c.menuItem.price * c.quantity, 0);
   const visibleItems = vegOnly ? menuItems.filter((i) => i.isVeg) : menuItems;
 
-  // Server messages are English; the "another phone" case is common enough to translate
-  const errorText = (err: unknown) =>
-    (err as { code?: string })?.code === "TABLE_TAKEN" ? `${t.takenTitle}. ${t.takenText}` : err instanceof Error ? err.message : t.error;
+  // "Another phone owns this table" gets the longer two-part explanation
+  const failText = (err: unknown) =>
+    (err as { code?: string })?.code === "TABLE_TAKEN" ? `${t.takenTitle}. ${t.takenText}` : errorText(err, t.error);
 
   const placeOrder = async () => {
     // Restaurant wants a verified number before the first order
@@ -244,7 +223,7 @@ export function MenuDisplay({ restaurant, slug, token, tableNumber, categories, 
         setIsVerifyOpen(true);
         return;
       }
-      setPlaceError(errorText(err));
+      setPlaceError(failText(err));
       setIsCartOpen(true);
     } finally {
       setPlacing(false);
@@ -268,7 +247,7 @@ export function MenuDisplay({ restaurant, slug, token, tableNumber, categories, 
       await postJson("/api/public/requests", { slug, token, type });
       setIsHelpOpen(false);
     } catch (err) {
-      setHelpError(errorText(err));
+      setHelpError(failText(err));
     } finally {
       setHelpBusy(null);
       void status.refresh();
@@ -300,14 +279,7 @@ export function MenuDisplay({ restaurant, slug, token, tableNumber, categories, 
             <h1 className="line-clamp-1 text-lg leading-tight font-bold text-foreground">{restaurant.name}</h1>
             <p className="text-sm font-semibold text-primary-strong">{t.table(tableNumber)}</p>
           </div>
-          <button
-            type="button"
-            onClick={toggleLang}
-            className="h-10 shrink-0 rounded-full border-[1.5px] border-input px-3.5 text-[15px] font-semibold text-foreground"
-            lang={lang === "en" ? "hi" : "en"}
-          >
-            {t.switchTo}
-          </button>
+          <LangPicker compact />
         </div>
 
         <div className="border-t border-border bg-background">
@@ -404,7 +376,7 @@ export function MenuDisplay({ restaurant, slug, token, tableNumber, categories, 
             )}
           >
             {r.status === "ACKNOWLEDGED" ? <Footprints className="size-5 shrink-0" /> : <Loader2 className="size-5 shrink-0 animate-spin" />}
-            {r.status === "ACKNOWLEDGED" ? t.waiterComing(tableNumber) : t.requestSent(r.type)}
+            {r.status === "ACKNOWLEDGED" ? t.waiterComing : t.requestSent(r.type)}
           </div>
         ))}
 
@@ -449,7 +421,7 @@ export function MenuDisplay({ restaurant, slug, token, tableNumber, categories, 
             <section key={category.id} id={`category-${category.id}`} className="scroll-mt-40">
               <div className="mb-3 flex items-baseline justify-between">
                 <h2 className="text-xl font-bold text-foreground">{category.name}</h2>
-                <span className="text-sm text-muted-foreground">{t.itemCount(items.length)}</span>
+                <span className="text-sm text-muted-foreground">{t.items(items.length)}</span>
               </div>
               <div className="space-y-3">
                 {items.map((item) => {
@@ -492,7 +464,7 @@ export function MenuDisplay({ restaurant, slug, token, tableNumber, categories, 
                             onClick={() => updateQuantity(item, 1)}
                             className="h-10 min-w-24 rounded-xl border-[1.5px] border-primary bg-card px-5 text-base font-bold text-primary transition-colors hover:bg-primary-soft"
                           >
-                            {t.add}
+                            {t.addBtn}
                           </button>
                         )}
                       </div>
@@ -530,7 +502,7 @@ export function MenuDisplay({ restaurant, slug, token, tableNumber, categories, 
         <div className="fixed inset-x-0 bottom-0 z-30 bg-primary pb-[env(safe-area-inset-bottom)] text-primary-foreground shadow-[0_-4px_12px_rgba(0,0,0,0.08)]">
           <div className="mx-auto flex max-w-2xl items-center justify-between gap-4 px-4 py-3">
             <p className="text-lg font-bold tabular-nums">
-              {t.itemCount(totalItems)} · {price(totalPrice)}
+              {t.items(totalItems)} · {price(totalPrice)}
             </p>
             <button
               type="button"
@@ -551,7 +523,6 @@ export function MenuDisplay({ restaurant, slug, token, tableNumber, categories, 
         <DialogContent>
           <DialogHeader>
             <DialogTitle>{t.cartTitle}</DialogTitle>
-            <DialogDescription>{t.cartDesc}</DialogDescription>
           </DialogHeader>
 
           <div className="max-h-[50vh] space-y-4 overflow-y-auto">
@@ -612,12 +583,11 @@ export function MenuDisplay({ restaurant, slug, token, tableNumber, categories, 
         <DialogContent>
           <DialogHeader>
             <DialogTitle>{t.helpTitle}</DialogTitle>
-            <DialogDescription>{t.helpDesc}</DialogDescription>
           </DialogHeader>
           {helpError && <Notice>{helpError}</Notice>}
           <div className="grid gap-3">
             {(["CALL_WAITER", "WATER", "BILL"] as RequestType[]).map((type) => {
-              const [title, sub] = t[`help_${type}`];
+              const title = t[`help_${type}`];
               const pending = myRequests.find((r) => r.type === type);
               return (
                 <button
@@ -630,9 +600,11 @@ export function MenuDisplay({ restaurant, slug, token, tableNumber, categories, 
                   <span className="text-3xl" aria-hidden>{HELP_ICONS[type]}</span>
                   <span className="min-w-0 flex-1">
                     <span className="block text-lg font-bold text-foreground">{title}</span>
-                    <span className="block text-[15px] text-muted-foreground">
-                      {pending ? (pending.status === "ACKNOWLEDGED" ? t.waiterComing(tableNumber) : t.alreadySent) : sub}
-                    </span>
+                    {pending && (
+                      <span className="block text-[15px] text-muted-foreground">
+                        {pending.status === "ACKNOWLEDGED" ? t.waiterComing : t.alreadySent}
+                      </span>
+                    )}
                   </span>
                   {helpBusy === type && <Loader2 className="size-5 animate-spin text-primary" />}
                 </button>
@@ -649,7 +621,6 @@ export function MenuDisplay({ restaurant, slug, token, tableNumber, categories, 
         token={token}
         restaurantName={restaurant.name}
         required={restaurant.customerOtp === "REQUIRED"}
-        t={t}
         onVerified={onVerified}
       />
 
@@ -658,7 +629,6 @@ export function MenuDisplay({ restaurant, slug, token, tableNumber, categories, 
         <DialogContent>
           <DialogHeader>
             <DialogTitle>{t.yourOrder(orderedCount)}</DialogTitle>
-            <DialogDescription>{t.changeHint}</DialogDescription>
           </DialogHeader>
           <div className="max-h-[55vh] space-y-4 overflow-y-auto">
             {myOrders.map((o, idx) => (
@@ -687,7 +657,7 @@ export function MenuDisplay({ restaurant, slug, token, tableNumber, categories, 
           {status.data?.bill && status.data.bill.total > 0 && (
             <dl className="space-y-1 border-t border-border pt-3 text-base tabular-nums">
               <div className="flex justify-between text-muted-foreground">
-                <dt>{t.items}</dt>
+                <dt>{t.itemsTotal}</dt>
                 <dd>{price(status.data.bill.subtotal)}</dd>
               </div>
               {status.data.bill.tax > 0 && (

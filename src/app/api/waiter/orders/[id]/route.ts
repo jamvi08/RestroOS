@@ -1,6 +1,7 @@
 import { NextResponse, NextRequest } from "next/server";
 import prisma from "@/lib/prisma";
 import { requireStaff } from "@/lib/staff-auth";
+import { errMsg } from "@/i18n/server";
 
 // POST /api/waiter/orders/:id  { action: "seen" | "cancel" | "served" }
 //   seen    - waiter tapped "Got it" on a new QR order (clears the alert; the order is already in the kitchen)
@@ -16,7 +17,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       where: { id, restaurantId: auth.staff.restaurantId, paymentStatus: "PENDING" },
       select: { id: true, status: true, seenAt: true },
     });
-    if (!order) return NextResponse.json({ message: "Order not found." }, { status: 404 });
+    if (!order) return NextResponse.json({ message: await errMsg("notFound") }, { status: 404 });
 
     const { action } = (await req.json()) as { action?: string };
 
@@ -34,15 +35,15 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
 
     if (action === "served") {
       if (order.status === "CANCELLED") {
-        return NextResponse.json({ message: "This order was cancelled." }, { status: 409 });
+        return NextResponse.json({ message: await errMsg("orderCancelled") }, { status: 409 });
       }
       await prisma.orders.update({ where: { id }, data: { status: "SERVED", seenAt: order.seenAt ?? new Date() } });
       return NextResponse.json({ success: true });
     }
 
-    return NextResponse.json({ message: "Unknown action." }, { status: 400 });
+    return NextResponse.json({ message: await errMsg("generic") }, { status: 400 });
   } catch (error) {
     console.error("Waiter order action error:", error);
-    return NextResponse.json({ message: "Something went wrong. Please try again." }, { status: 500 });
+    return NextResponse.json({ message: await errMsg("generic") }, { status: 500 });
   }
 }

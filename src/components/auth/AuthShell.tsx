@@ -1,15 +1,19 @@
 import * as React from "react";
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
+import { LangPicker } from "@/i18n/client";
 
 /** Shared frame for login and signup: top bar with back arrow, centred column. */
 export function AuthShell({
   title,
+  backLabel,
   backHref = "/",
   children,
   footer,
 }: {
   title: string;
+  /** Screen-reader label for the back arrow, in the screen's language */
+  backLabel: string;
   backHref?: string;
   children: React.ReactNode;
   footer?: React.ReactNode;
@@ -20,12 +24,13 @@ export function AuthShell({
         <div className="mx-auto flex h-16 max-w-lg items-center gap-2 px-2">
           <Link
             href={backHref}
-            aria-label="Back"
+            aria-label={backLabel}
             className="inline-flex size-12 items-center justify-center rounded-full text-foreground hover:bg-muted"
           >
             <ArrowLeft className="size-6" />
           </Link>
-          <span className="text-lg font-bold text-foreground">{title}</span>
+          <span className="min-w-0 flex-1 truncate text-lg font-bold text-foreground">{title}</span>
+          <LangPicker className="mr-2" />
         </div>
       </header>
       <main className="mx-auto flex w-full max-w-lg flex-1 flex-col gap-6 px-4 py-8">{children}</main>

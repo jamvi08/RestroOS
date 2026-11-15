@@ -2,6 +2,7 @@ import { NextResponse, NextRequest } from "next/server";
 import { cleanPhone, consumeOtp, STAFF_OTP_PURPOSE } from "@/lib/otp";
 import { makeStaffTicket } from "@/lib/signed-token";
 import { staffRestaurants } from "@/lib/staff-auth";
+import { errMsg } from "@/i18n/server";
 
 // POST /api/auth/staff/verify { phone, otp } - step 2 of waiter login.
 // Returns a short-lived ticket plus the restaurants this number works at;
@@ -11,7 +12,7 @@ export async function POST(req: NextRequest) {
     const body = await req.json();
     const phone = cleanPhone(body.phone);
     if (phone.length !== 10 || typeof body.otp !== "string" || !body.otp) {
-      return NextResponse.json({ message: "Mobile number and code are required." }, { status: 400 });
+      return NextResponse.json({ message: await errMsg("phoneAndCode") }, { status: 400 });
     }
 
     const otpError = await consumeOtp(phone, STAFF_OTP_PURPOSE, body.otp);
@@ -19,12 +20,12 @@ export async function POST(req: NextRequest) {
 
     const restaurants = await staffRestaurants(phone);
     if (restaurants.length === 0) {
-      return NextResponse.json({ message: "Your manager has removed this number from Staff." }, { status: 403 });
+      return NextResponse.json({ message: await errMsg("removedFromStaff") }, { status: 403 });
     }
 
     return NextResponse.json({ ticket: makeStaffTicket(phone), restaurants });
   } catch (error) {
     console.error("Staff verify error:", error);
-    return NextResponse.json({ message: "Could not check the code. Please try again." }, { status: 500 });
+    return NextResponse.json({ message: await errMsg("checkCodeFailed") }, { status: 500 });
   }
 }

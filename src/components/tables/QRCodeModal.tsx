@@ -2,7 +2,8 @@
 
 import { useRef, useState, useEffect } from "react";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { useT } from "@/i18n/client";
 import { QRCodeCanvas } from "qrcode.react";
 import { Download, Printer, RefreshCw } from "lucide-react";
 
@@ -16,6 +17,8 @@ interface QRCodeModalProps {
 }
 
 export function QRCodeModal({ isOpen, onClose, tableId, tableNumber, qrCodeUrl, onRegenerate }: QRCodeModalProps) {
+  const t = useT();
+  const tb = t.dash.tables;
   const qrRef = useRef<HTMLDivElement>(null);
   const [isRegenerating, setIsRegenerating] = useState(false);
 
@@ -52,7 +55,7 @@ export function QRCodeModal({ isOpen, onClose, tableId, tableNumber, qrCodeUrl, 
     printWindow.document.write(`
       <html>
         <head>
-          <title>Print QR Code - Table ${tableNumber}</title>
+          <title>${t.common.table(tableNumber)}</title>
           <style>
             body { display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100vh; font-family: sans-serif; margin: 0; }
             img { width: 300px; height: 300px; }
@@ -62,8 +65,8 @@ export function QRCodeModal({ isOpen, onClose, tableId, tableNumber, qrCodeUrl, 
         </head>
         <body>
           <img src="${imgUrl}" />
-          <h1>Table ${tableNumber}</h1>
-          <p>Scan to order</p>
+          <h1>${t.common.table(tableNumber)}</h1>
+          <p>${tb.scanToOrder}</p>
           <script>
             window.onload = () => { window.print(); window.close(); }
           </script>
@@ -74,7 +77,7 @@ export function QRCodeModal({ isOpen, onClose, tableId, tableNumber, qrCodeUrl, 
   };
 
   const handleRegenerate = async () => {
-    if (!window.confirm("Make a new QR code? The old sticker on this table will stop working.")) return;
+    if (!window.confirm(tb.newQrConfirm)) return;
     setIsRegenerating(true);
     try {
       const res = await fetch(`/api/tables/${tableId}/regenerate-qr`, { method: "POST" });
@@ -97,10 +100,7 @@ export function QRCodeModal({ isOpen, onClose, tableId, tableNumber, qrCodeUrl, 
     <Dialog open={isOpen} onOpenChange={onClose}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Table {tableNumber} QR code</DialogTitle>
-          <DialogDescription>
-            Print this and stick it on the table. Customers scan it to see your menu and order.
-          </DialogDescription>
+          <DialogTitle>{tb.qrTitle(tableNumber)}</DialogTitle>
         </DialogHeader>
 
         <div className="flex flex-col items-center rounded-2xl border border-border bg-white p-5" ref={qrRef}>
@@ -110,28 +110,26 @@ export function QRCodeModal({ isOpen, onClose, tableId, tableNumber, qrCodeUrl, 
             level="H"
             includeMargin={true}
           />
-          <p className="mt-3 text-xl font-bold text-foreground">Table {tableNumber}</p>
-          <p className="text-[15px] text-muted-foreground">Scan to order · ऑर्डर के लिए स्कैन करें</p>
+          <p className="mt-3 text-xl font-bold text-foreground">{t.common.table(tableNumber)}</p>
+          <p className="text-[15px] text-muted-foreground">{tb.scanToOrder}</p>
         </div>
 
         <div className="grid grid-cols-2 gap-3">
           <Button type="button" variant="outline" onClick={handlePrint}>
             <Printer />
-            Print
+            {tb.print}
           </Button>
           <Button type="button" onClick={handleDownload}>
             <Download />
-            Download
+            {tb.download}
           </Button>
         </div>
 
         <div className="border-t border-border pt-4">
-          <p className="mb-2 text-sm text-muted-foreground">
-            Lost or damaged sticker? Make a new code. The old one will stop working.
-          </p>
+          <p className="mb-2 text-sm text-muted-foreground">{tb.newQrHint}</p>
           <Button type="button" variant="destructive" size="sm" onClick={handleRegenerate} disabled={isRegenerating} className="w-full">
             <RefreshCw className={isRegenerating ? "animate-spin" : ""} />
-            {isRegenerating ? "Making new code..." : "Make a new QR code"}
+            {isRegenerating ? tb.making : tb.newQr}
           </Button>
         </div>
       </DialogContent>

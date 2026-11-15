@@ -3,12 +3,14 @@ import { getServerSession } from "next-auth/next";
 import { authOptions } from "@/lib/auth";
 import prisma from "@/lib/prisma";
 import { blockUnlessApproved } from "@/lib/approval";
+import { isLang } from "@/i18n";
+import { errMsg } from "@/i18n/server";
 
 export async function GET(req: Request) {
   try {
     const session = await getServerSession(authOptions);
     if (!session?.user?.id) {
-      return NextResponse.json({ message: "Unauthorized" }, { status: 401 });
+      return NextResponse.json({ message: await errMsg("loginAgain") }, { status: 401 });
     }
 
     const user = await prisma.users.findUnique({
@@ -17,7 +19,7 @@ export async function GET(req: Request) {
     });
 
     if (!user || !user.restaurants) {
-      return NextResponse.json({ message: "Restaurant not found" }, { status: 404 });
+      return NextResponse.json({ message: await errMsg("noAccess") }, { status: 404 });
     }
 
     const notApproved = await blockUnlessApproved(user.restaurantId!);
@@ -32,7 +34,7 @@ export async function GET(req: Request) {
 
     return NextResponse.json(profile);
   } catch (error) {
-    return NextResponse.json({ message: "Internal server error" }, { status: 500 });
+    return NextResponse.json({ message: await errMsg("generic") }, { status: 500 });
   }
 }
 
@@ -40,18 +42,18 @@ export async function PUT(req: Request) {
   try {
     const session = await getServerSession(authOptions);
     if (!session?.user?.id) {
-      return NextResponse.json({ message: "Unauthorized" }, { status: 401 });
+      return NextResponse.json({ message: await errMsg("loginAgain") }, { status: 401 });
     }
 
     const body = await req.json();
-    const { name, ownerName, phone, address, logoUrl, customerOtp } = body;
+    const { name, ownerName, phone, address, logoUrl, customerOtp, defaultLang } = body;
 
     const user = await prisma.users.findUnique({ where: { id: session.user.id } });
     if (!user || !user.restaurantId) {
-      return NextResponse.json({ message: "Restaurant not found" }, { status: 404 });
+      return NextResponse.json({ message: await errMsg("noAccess") }, { status: 404 });
     }
     if (user.role !== "ADMIN" && user.role !== "MANAGER") {
-      return NextResponse.json({ message: "Only the owner or a manager can change settings." }, { status: 403 });
+      return NextResponse.json({ message: await errMsg("onlyManagers") }, { status: 403 });
     }
 
     const notApproved = await blockUnlessApproved(user.restaurantId);
@@ -65,6 +67,7 @@ export async function PUT(req: Request) {
         address,
         ...(logoUrl && { logo: logoUrl }),
         ...(["OFF", "OPTIONAL", "REQUIRED"].includes(customerOtp) && { customerOtp }),
+        ...(isLang(defaultLang) && { defaultLang }),
       },
     });
 
@@ -78,6 +81,6 @@ export async function PUT(req: Request) {
     return NextResponse.json({ ...updatedRestaurant, ownerName, logoUrl: updatedRestaurant.logo });
   } catch (error) {
     console.error("Update error:", error);
-    return NextResponse.json({ message: "Internal server error" }, { status: 500 });
+    return NextResponse.json({ message: await errMsg("generic") }, { status: 500 });
   }
 }

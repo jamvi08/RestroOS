@@ -2,6 +2,9 @@ import prisma from "@/lib/prisma";
 import { notFound } from "next/navigation";
 import { QrCode } from "lucide-react";
 import { MenuDisplay } from "@/components/customer/MenuDisplay";
+import { LangProvider } from "@/i18n/client";
+import { resolveLang } from "@/i18n/server";
+import { dict } from "@/i18n";
 
 interface OrderPageProps {
   params: Promise<{
@@ -34,15 +37,13 @@ export default async function CustomerOrderPage({ params }: OrderPageProps) {
   if (!table) {
     // If the token doesn't match the restaurant slug, or if the token is invalid,
     // we return a 404 or an error page. This ensures strict isolation.
+    const t = dict(await resolveLang());
     return (
       <div className="flex min-h-dvh flex-col items-center justify-center bg-background p-6 text-center">
         <div className="mb-5 inline-flex size-16 items-center justify-center rounded-full bg-primary-soft text-primary">
           <QrCode className="size-8" />
         </div>
-        <h1 className="mb-2 text-2xl font-bold text-foreground">This QR code doesn&apos;t work</h1>
-        <p className="max-w-sm text-base text-muted-foreground">
-          The restaurant may have printed a new one. Please scan the QR code on your table again, or ask the staff for help.
-        </p>
+        <p className="max-w-sm text-lg font-semibold text-foreground">{t.err.qrInvalid}</p>
       </div>
     );
   }
@@ -70,15 +71,17 @@ export default async function CustomerOrderPage({ params }: OrderPageProps) {
     }
   });
 
-  // Render the interactive client component
+  // Render the interactive client component, in the customer's language (or the restaurant's default)
   return (
-    <MenuDisplay 
-      restaurant={{ name: restaurant.name, logo: restaurant.logo, currency: restaurant.currency, customerOtp: restaurant.customerOtp }}
-      slug={slug}
-      token={token}
-      tableNumber={table.tableNumber}
-      categories={categories}
-      menuItems={menuItems}
-    />
+    <LangProvider lang={await resolveLang(restaurant.defaultLang)}>
+      <MenuDisplay
+        restaurant={{ name: restaurant.name, logo: restaurant.logo, currency: restaurant.currency, customerOtp: restaurant.customerOtp }}
+        slug={slug}
+        token={token}
+        tableNumber={table.tableNumber}
+        categories={categories}
+        menuItems={menuItems}
+      />
+    </LangProvider>
   );
 }

@@ -2,6 +2,7 @@ import { NextResponse, NextRequest } from "next/server";
 import prisma from "@/lib/prisma";
 import { requireStaff } from "@/lib/staff-auth";
 import { recalcOrder } from "@/lib/orders";
+import { errMsg } from "@/i18n/server";
 
 // PATCH /api/waiter/order-items/:id  { quantity }  - fix a wrong item; 0 removes it.
 // Only allowed while the bill is unpaid.
@@ -18,11 +19,11 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       },
       select: { id: true, orderId: true },
     });
-    if (!item) return NextResponse.json({ message: "Item not found or already billed." }, { status: 404 });
+    if (!item) return NextResponse.json({ message: await errMsg("itemBilled") }, { status: 404 });
 
     const quantity = Math.floor(Number((await req.json()).quantity));
     if (!Number.isFinite(quantity) || quantity < 0 || quantity > 50) {
-      return NextResponse.json({ message: "Quantity must be between 0 and 50." }, { status: 400 });
+      return NextResponse.json({ message: await errMsg("qtyRange") }, { status: 400 });
     }
 
     if (quantity === 0) {
@@ -35,6 +36,6 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     return NextResponse.json({ success: true });
   } catch (error) {
     console.error("Waiter item update error:", error);
-    return NextResponse.json({ message: "Could not change the item. Please try again." }, { status: 500 });
+    return NextResponse.json({ message: await errMsg("generic") }, { status: 500 });
   }
 }

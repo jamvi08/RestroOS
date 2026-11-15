@@ -4,25 +4,28 @@ import { signOut } from "next-auth/react";
 import { Clock, LogOut, XCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Logo } from "@/components/brand/Logo";
+import { LangPicker, useT } from "@/i18n/client";
 
 export function PendingApproval({
-  ownerName,
   restaurantName,
   rejected,
 }: {
-  ownerName: string;
   restaurantName: string;
   rejected: boolean;
 }) {
+  const t = useT();
   return (
     <div className="flex min-h-dvh flex-col bg-background">
       <header className="border-b border-border bg-card">
         <div className="mx-auto flex h-16 max-w-lg items-center justify-between px-4">
           <Logo href="/" />
-          <Button variant="outline" size="sm" onClick={() => signOut({ callbackUrl: "/" })}>
-            <LogOut />
-            Log out
-          </Button>
+          <div className="flex items-center gap-2">
+            <LangPicker compact />
+            <Button variant="outline" size="sm" onClick={() => signOut({ callbackUrl: "/" })}>
+              <LogOut />
+              {t.common.logout}
+            </Button>
+          </div>
         </div>
       </header>
 
@@ -39,18 +42,13 @@ export function PendingApproval({
 
         {rejected ? (
           <>
-            <h1 className="text-2xl font-bold text-foreground">{restaurantName} was not approved</h1>
-            <p className="max-w-sm text-base text-muted-foreground">
-              Sorry {ownerName.split(" ")[0]}, we couldn&apos;t approve this restaurant account. Please contact RestroOS support if you think this is a mistake.
-            </p>
+            <h1 className="text-2xl font-bold text-foreground">{t.auth.rejectedTitle(restaurantName)}</h1>
+            <p className="max-w-sm text-base text-muted-foreground">{t.auth.rejectedText}</p>
           </>
         ) : (
           <>
-            <h1 className="text-2xl font-bold text-foreground">Waiting for approval</h1>
-            <p className="max-w-sm text-base text-muted-foreground">
-              Thanks {ownerName.split(" ")[0]}! We&apos;re checking <strong className="text-foreground">{restaurantName}</strong>. Once it&apos;s approved, you can add your menu, tables and staff here.
-            </p>
-            <p className="text-[15px] text-muted-foreground">Refresh this page to check.</p>
+            <h1 className="text-2xl font-bold text-foreground">{t.auth.waitingTitle}</h1>
+            <p className="max-w-sm text-base text-muted-foreground">{t.auth.waitingText(restaurantName)}</p>
           </>
         )}
       </main>

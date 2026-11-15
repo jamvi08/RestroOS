@@ -7,8 +7,11 @@ import { VegMark } from "@/components/ui/veg-mark";
 import { MenuForm } from "@/components/menu/MenuForm";
 import { PageHeader, EmptyState } from "@/components/dashboard/PageHeader";
 import { cn, formatPrice } from "@/lib/utils";
+import { useT } from "@/i18n/client";
 
 export default function MenuPage() {
+  const t = useT();
+  const m = t.dash.menu;
   const [menuItems, setMenuItems] = useState<any[]>([]);
   const [categories, setCategories] = useState<any[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -36,7 +39,7 @@ export default function MenuPage() {
   }, []);
 
   const handleAddCategory = async () => {
-    const name = window.prompt("New category name (for example: Starters, Thali, Drinks):");
+    const name = window.prompt(m.categoryPrompt);
     if (!name) return;
     try {
       const res = await fetch("/api/categories", {
@@ -48,7 +51,7 @@ export default function MenuPage() {
         fetchMenuData(); // Reload to get new categories
       }
     } catch (err) {
-      alert("Could not add the category. Please try again.");
+      alert(m.categoryFailed);
     }
   };
 
@@ -66,7 +69,7 @@ export default function MenuPage() {
   };
 
   const handleDelete = async (item: any) => {
-    if (!window.confirm(`Delete "${item.name}" from your menu?`)) return;
+    if (!window.confirm(m.deleteConfirm(item.name))) return;
     try {
       const res = await fetch(`/api/menu/${item.id}`, { method: "DELETE" });
       if (res.ok) fetchMenuData();
@@ -83,43 +86,37 @@ export default function MenuPage() {
   return (
     <div className="mx-auto max-w-5xl space-y-6 px-4 py-6 md:px-8 md:py-10">
       <PageHeader
-        title="Menu"
-        description="Your dishes and prices. Customers see this when they scan a table QR code."
+        title={m.title}
         actions={
           <>
             <Button onClick={handleAddCategory} variant="outline">
               <Tag />
-              Add category
+              {m.addCategory}
             </Button>
             <Button onClick={openNew}>
               <PlusCircle />
-              Add dish
+              {m.addDish}
             </Button>
           </>
         }
       />
 
       {isLoading ? (
-        <div className="py-20 text-center text-base text-muted-foreground">Loading menu...</div>
+        <div className="py-20 text-center text-base text-muted-foreground">{t.common.loading}</div>
       ) : menuItems.length === 0 ? (
         <EmptyState
           icon={Utensils}
-          title="No dishes yet"
-          description={
-            categories.length === 0
-              ? "First add a category like Thali or Starters, then add your dishes with prices."
-              : "Add your first dish with its price. It will show up on your QR menu straight away."
-          }
+          title={m.noDishes}
           action={
             categories.length === 0 ? (
               <Button onClick={handleAddCategory}>
                 <Tag />
-                Add first category
+                {m.firstCategory}
               </Button>
             ) : (
               <Button onClick={openNew}>
                 <PlusCircle />
-                Add first dish
+                {m.firstDish}
               </Button>
             )
           }
@@ -150,8 +147,8 @@ export default function MenuPage() {
                   <span className="shrink-0 text-base font-bold tabular-nums text-foreground">{formatPrice(item.price)}</span>
                 </div>
                 <p className="text-sm text-muted-foreground">
-                  {item.categories?.name || "No category"}
-                  {item.isSpicy && " · Spicy"}
+                  {item.categories?.name || m.noCategory}
+                  {item.isSpicy && ` · ${t.common.spicy}`}
                 </p>
 
                 <div className="mt-auto flex items-center justify-between gap-2 pt-2">
@@ -176,15 +173,15 @@ export default function MenuPage() {
                       />
                     </span>
                     <span className={item.isAvailable ? "text-success" : "text-muted-foreground"}>
-                      {item.isAvailable ? "Available" : "Sold out"}
+                      {item.isAvailable ? t.common.available : t.common.soldOut}
                     </span>
                   </button>
 
                   <div className="flex gap-1">
-                    <Button variant="ghost" size="icon-sm" aria-label={`Edit ${item.name}`} onClick={() => { setEditingItem(item); setIsModalOpen(true); }}>
+                    <Button variant="ghost" size="icon-sm" aria-label={`${t.common.edit} ${item.name}`} onClick={() => { setEditingItem(item); setIsModalOpen(true); }}>
                       <Pencil />
                     </Button>
-                    <Button variant="ghost" size="icon-sm" aria-label={`Delete ${item.name}`} onClick={() => handleDelete(item)} className="text-destructive hover:bg-destructive-soft">
+                    <Button variant="ghost" size="icon-sm" aria-label={`${t.common.delete} ${item.name}`} onClick={() => handleDelete(item)} className="text-destructive hover:bg-destructive-soft">
                       <Trash2 />
                     </Button>
                   </div>

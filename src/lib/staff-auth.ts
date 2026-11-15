@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getServerSession } from "next-auth/next";
 import { authOptions } from "@/lib/auth";
 import prisma from "@/lib/prisma";
+import { errMsg } from "@/i18n/server";
 
 const STAFF_ROLES = ["WAITER", "MANAGER", "ADMIN"];
 export const MANAGER_ROLES = ["MANAGER", "ADMIN"];
@@ -14,7 +15,7 @@ export const MANAGER_ROLES = ["MANAGER", "ADMIN"];
 export async function requireStaff(roles: string[] = STAFF_ROLES) {
   const session = await getServerSession(authOptions);
   if (!session?.user?.id) {
-    return { response: NextResponse.json({ message: "Please log in again." }, { status: 401 }) } as const;
+    return { response: NextResponse.json({ message: await errMsg("loginAgain") }, { status: 401 }) } as const;
   }
 
   const user = await prisma.users.findUnique({
@@ -29,10 +30,10 @@ export async function requireStaff(roles: string[] = STAFF_ROLES) {
   });
 
   if (!user || !user.isActive || !user.restaurantId || !user.restaurants || !roles.includes(user.role)) {
-    return { response: NextResponse.json({ message: "You don't have access to this restaurant." }, { status: 403 }) } as const;
+    return { response: NextResponse.json({ message: await errMsg("noAccess") }, { status: 403 }) } as const;
   }
   if (user.restaurants.status !== "APPROVED") {
-    return { response: NextResponse.json({ message: "This restaurant is waiting for approval." }, { status: 403 }) } as const;
+    return { response: NextResponse.json({ message: await errMsg("notApproved") }, { status: 403 }) } as const;
   }
 
   return {
