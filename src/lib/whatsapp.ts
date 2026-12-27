@@ -1,92 +1,67 @@
-export interface WhatsAppSendResult {
-  success: boolean;
-  data?: any;
+/**
+ * WhatsApp messages go out through the gateway at msg.axiosiiitl.dev, from its one number.
+ * How it works: https://msg.axiosiiitl.dev/docs
+ * Server only: whoever has WA_API_KEY can send as that number.
+ */
+const GATEWAY_URL = "https://msg.axiosiiitl.dev";
+
+// The gateway waits up to 30 seconds for WhatsApp and asks callers to allow at least 35.
+// Routes that send a message set `maxDuration` above this.
+const TIMEOUT_MS = 40_000;
+
+/** The message didn't go out. `code` is the gateway's reason, such as "rate_limited", or one of ours. */
+export class WhatsAppError extends Error {
+  readonly code: string;
+
+  constructor(code: string, message: string) {
+    super(`${message} (${code})`);
+    this.name = "WhatsAppError";
+    this.code = code;
+  }
+}
+
+async function sendToGateway(to: string, text: string) {
+  const key = process.env.WA_API_KEY;
+  if (!key) throw new WhatsAppError("no_key", "WA_API_KEY is not set");
+
+  let res: Response;
+  try {
+    res = await fetch(new URL("/v1/messages", process.env.WA_SERVER_URL || GATEWAY_URL), {
+      method: "POST",
+      headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ to, text }),
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    });
+  } catch (err) {
+    const { message, cause } = err as Error & { cause?: { code?: string } };
+    throw new WhatsAppError("no_answer", `The gateway didn't answer: ${cause?.code ?? message}`);
+  }
+
+  // Not JSON when the web server in front of the gateway refuses, or when WA_SERVER_URL is some other site
+  const answer: { ok?: boolean; id?: number; error?: string; code?: string } | null = await res.json().catch(() => null);
+  if (!res.ok || !answer?.ok) {
+    throw new WhatsAppError(answer?.code ?? `http_${res.status}`, answer?.error ?? "The gateway gave no reason");
+  }
+  return answer;
 }
 
 /**
- * Send a WhatsApp text via a self-hosted server (Whatsmeow or OpenWA).
- * Both expose the same REST API — just point WA_SERVER_URL at whichever you run.
- *
- * @param phone - 10-digit Indian mobile number (without country code)
- * @param text - Message body (WhatsApp *bold* formatting works)
+ * Sends a WhatsApp text to a 10-digit Indian mobile number; *bold* works.
+ * Throws a WhatsAppError if it didn't go out. In development it prints the text
+ * in the terminal instead, and `simulated` is true.
  */
-export async function sendWhatsAppText(phone: string, text: string): Promise<WhatsAppSendResult> {
-  const serverUrl = process.env.WA_SERVER_URL;
-  const apiKey = process.env.WA_API_KEY;
-
-  // Sanitize phone number (strip whitespace, hyphens, and leading +91 or 0 if present)
-  const cleanedPhone = phone.replace(/\D/g, "").slice(-10);
-
-  if (cleanedPhone.length !== 10) {
-    throw new Error("Invalid mobile number. Please provide a valid 10-digit Indian mobile number.");
-  }
-
-  // Fallback for development if WA server is not configured.
-  // Never in production: login codes would show on screen for anyone.
-  if (!serverUrl || !apiKey) {
-    if (process.env.NODE_ENV === "production") {
-      throw new Error("WhatsApp server is not set up. Set WA_SERVER_URL and WA_API_KEY.");
-    }
-    console.warn(
-      `\n======================================================\n` +
-      `⚠️  [WhatsApp Dev Mode] WA_SERVER_URL or WA_API_KEY not set.\n` +
-      `📲  Message for +91 ${cleanedPhone}:\n${text}\n` +
-      `======================================================\n`
-    );
-    return { success: true, data: { simulated: true } };
-  }
-
-  // chatId format for whatsmeow: 91XXXXXXXXXX@s.whatsapp.net
-  const chatId = `91${cleanedPhone}@s.whatsapp.net`;
+export async function sendWhatsAppText(phone: string, text: string): Promise<{ simulated: boolean }> {
+  const digits = phone.replace(/\D/g, "").slice(-10);
+  if (digits.length !== 10) throw new WhatsAppError("bad_recipient", "Not a 10-digit mobile number");
 
   try {
-    const response = await fetch(`${serverUrl}/api/sendText`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        key: apiKey,
-      },
-      body: JSON.stringify({ chatId, text }),
-      signal: AbortSignal.timeout(6000), // 6-second timeout to avoid long hangs
-    });
-
-    if (!response.ok) {
-      const errorBody = await response.text();
-      console.error("WhatsApp server error:", errorBody);
-      throw new Error(`WhatsApp server returned HTTP ${response.status}: ${errorBody || response.statusText}`);
-    }
-
-    const data = await response.json();
-    console.log(`WhatsApp message sent to ${cleanedPhone}:`, data);
-    return { success: true, data };
-  } catch (err: any) {
-    console.error(`[WhatsApp Error] Could not reach WhatsApp server at ${serverUrl}:`, err.message || err);
-
-    // In development mode, provide fallback so testing is not blocked
-    if (process.env.NODE_ENV !== "production") {
-      console.warn(
-        `\n======================================================\n` +
-        `⚠️  [WhatsApp Server Unreachable at ${serverUrl}]\n` +
-        `📲  DEV FALLBACK message for +91 ${cleanedPhone}:\n${text}\n` +
-        `💡  Note: Check that the WhatsApp server is running and WA_API_KEY is correct.\n` +
-        `======================================================\n`
-      );
-      return {
-        success: true,
-        data: {
-          simulated: true,
-          reason: `WhatsApp server at ${serverUrl} timed out (connection failed).`,
-        },
-      };
-    }
-
-    throw new Error(
-      `Could not reach WhatsApp server at ${serverUrl}. Please check the server and WA_API_KEY.`
-    );
+    const { id } = await sendToGateway(`91${digits}`, text);
+    console.log(`WhatsApp message ${id} sent to ••••${digits.slice(-4)}`);
+    return { simulated: false };
+  } catch (err) {
+    // Never in production: login codes would show on screen for anyone
+    if (process.env.NODE_ENV === "production") throw err;
+    console.warn(`\n[WhatsApp test mode] Not sent to +91 ${digits}. ${(err as Error).message}\n${text}\n`);
+    return { simulated: true };
   }
-}
-
-/** Send a login code message. In dev (no WhatsApp server) `data.simulated` is true so the screen can show the code. */
-export async function sendWhatsAppOTP(phone: string, text: string): Promise<WhatsAppSendResult> {
-  return sendWhatsAppText(phone, text);
 }

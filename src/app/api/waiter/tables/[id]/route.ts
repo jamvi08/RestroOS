@@ -10,6 +10,9 @@ import { errMsg } from "@/i18n/server";
 
 type Params = { params: Promise<{ id: string }> };
 
+// The e-bill goes out after the reply, and WhatsApp can take a while: see TIMEOUT_MS in lib/whatsapp.ts
+export const maxDuration = 60;
+
 // GET /api/waiter/tables/:id - orders, requests and running bill for one table
 export async function GET(_req: NextRequest, { params }: Params) {
   try {

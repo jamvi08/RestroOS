@@ -9,6 +9,9 @@ import { errMsg } from "@/i18n/server";
 const MAX_CODES_PER_TABLE = 6;
 const TABLE_WINDOW_MS = 15 * 60 * 1000;
 
+// WhatsApp can take a while to answer: see TIMEOUT_MS in lib/whatsapp.ts
+export const maxDuration = 60;
+
 // POST /api/public/otp/send { slug, token, phone } - customer asks for a WhatsApp code on the QR menu.
 export async function POST(req: NextRequest) {
   try {

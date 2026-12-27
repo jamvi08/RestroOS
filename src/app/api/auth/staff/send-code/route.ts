@@ -3,6 +3,9 @@ import prisma from "@/lib/prisma";
 import { cleanPhone, issueOtp, STAFF_OTP_PURPOSE } from "@/lib/otp";
 import { errMsg } from "@/i18n/server";
 
+// WhatsApp can take a while to answer: see TIMEOUT_MS in lib/whatsapp.ts
+export const maxDuration = 60;
+
 // POST /api/auth/staff/send-code { phone } - step 1 of waiter login: a code on WhatsApp.
 // Only numbers a manager has added in Staff get a code.
 export async function POST(req: NextRequest) {

@@ -129,7 +129,7 @@ export async function sendBillOnWhatsApp(billId: string) {
 
   try {
     const sent = await sendWhatsAppText(bill.customers.phone, text);
-    if (!sent.data?.simulated) {
+    if (!sent.simulated) {
       await prisma.bills.update({ where: { id: billId }, data: { whatsappSentAt: new Date() } });
     }
   } catch (error) {
