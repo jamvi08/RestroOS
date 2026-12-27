@@ -7,6 +7,7 @@ import { usePoll } from "@/lib/use-poll";
 import type { Dict } from "@/i18n";
 
 export { usePoll };
+export { send } from "@/lib/send";
 
 export type Board = { tables: BoardTable[]; alerts: BoardAlert[] };
 
@@ -31,28 +32,10 @@ export function useBoard() {
   return poll;
 }
 
-/** POST/PATCH helper for waiter actions; throws with the server's message. */
-export async function send(url: string, body: unknown, method: "POST" | "PATCH" | "PUT" = "POST") {
-  const res = await fetch(url, {
-    method,
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-  });
-  const json = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(json.message || "");
-  return json;
-}
-
 /** "5 min ago" in the screen's language. */
 export function minutesAgo(iso: string, now: number, time: Dict["time"]) {
   const mins = Math.max(0, Math.floor((now - new Date(iso).getTime()) / 60000));
   if (mins < 1) return time.justNow;
   if (mins < 60) return time.minAgo(mins);
   return time.hrAgo(Math.floor(mins / 60), mins % 60);
-}
-
-/** "25 min" / "1 hr 5 min": how long a table has been sitting. */
-export function duration(iso: string, now: number, time: Dict["time"]) {
-  const mins = Math.max(0, Math.floor((now - new Date(iso).getTime()) / 60000));
-  return mins < 60 ? time.mins(mins) : time.hrs(Math.floor(mins / 60), mins % 60);
 }

@@ -16,6 +16,9 @@ export function istDayStart(daysAgo = 0) {
 /** 0–23 hour of the day in IST. */
 export const istHour = (d: Date) => new Date(d.getTime() + IST_OFFSET_MS).getUTCHours();
 
+/** 0–59 minutes past the hour in IST. */
+export const istMinute = (d: Date) => new Date(d.getTime() + IST_OFFSET_MS).getUTCMinutes();
+
 /** "2026-10-21" in IST, for grouping by day. */
 export const istDateKey = (d: Date) => new Date(d.getTime() + IST_OFFSET_MS).toISOString().slice(0, 10);
 
@@ -30,6 +33,24 @@ export const formatDay = (d: Date, lang: Lang = "en") =>
 /** "Tue" */
 export const formatWeekday = (d: Date, lang: Lang = "en") =>
   d.toLocaleDateString(DATE_LOCALE[lang], { timeZone: TIME_ZONE, weekday: "short" });
+
+/** "Tuesday" */
+export const formatWeekdayLong = (d: Date, lang: Lang = "en") =>
+  d.toLocaleDateString(DATE_LOCALE[lang], { timeZone: TIME_ZONE, weekday: "long" });
+
+/** "Tuesday, 21 October" */
+export const formatDayLong = (d: Date, lang: Lang = "en") =>
+  d.toLocaleDateString(DATE_LOCALE[lang], { timeZone: TIME_ZONE, weekday: "long", day: "numeric", month: "long" });
+
+/** "21 Oct" */
+export const formatDayMonth = (d: Date, lang: Lang = "en") =>
+  d.toLocaleDateString(DATE_LOCALE[lang], { timeZone: TIME_ZONE, day: "numeric", month: "short" });
+
+/** "Tuesday, 21 October" for one day, "15 Oct – 21 Oct" for several. `to` is exclusive. */
+export const formatSpan = (from: Date, to: Date, lang: Lang = "en") => {
+  const last = new Date(to.getTime() - 1);
+  return istDateKey(from) === istDateKey(last) ? formatDayLong(from, lang) : `${formatDayMonth(from, lang)} – ${formatDayMonth(last, lang)}`;
+};
 
 /** "21 Oct 2026, 8:45 pm" */
 export const formatDateTime = (d: Date, lang: Lang = "en") =>

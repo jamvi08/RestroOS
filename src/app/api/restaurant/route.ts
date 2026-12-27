@@ -46,7 +46,7 @@ export async function PUT(req: Request) {
     }
 
     const body = await req.json();
-    const { name, ownerName, phone, address, logoUrl, customerOtp, defaultLang } = body;
+    const { name, ownerName, phone, address, logoUrl, customerOtp, defaultLang, taxRate } = body;
 
     const user = await prisma.users.findUnique({ where: { id: session.user.id } });
     if (!user || !user.restaurantId) {
@@ -68,6 +68,8 @@ export async function PUT(req: Request) {
         ...(logoUrl && { logo: logoUrl }),
         ...(["OFF", "OPTIONAL", "REQUIRED"].includes(customerOtp) && { customerOtp }),
         ...(isLang(defaultLang) && { defaultLang }),
+        // Used for new orders only; each order keeps the rate it was placed with
+        ...(typeof taxRate === "number" && taxRate >= 0 && taxRate <= 40 && { taxRate }),
       },
     });
 

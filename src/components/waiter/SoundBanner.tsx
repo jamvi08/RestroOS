@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { BellRing } from "lucide-react";
+import { BellRing, ChevronRight } from "lucide-react";
 import { isSoundOn, turnOnSound } from "@/lib/alert-sound";
 import { useT } from "@/i18n/client";
 
@@ -15,12 +15,13 @@ export function SoundBanner() {
     <button
       type="button"
       onClick={async () => setOn(await turnOnSound())}
-      className="flex w-full items-center gap-3 rounded-2xl border-2 border-primary bg-primary-soft p-4 text-left"
+      className="spice spice-haldi flex w-full items-center gap-3.5 rounded-xl p-4 text-left shadow-panel outline-none focus-visible:ring-4 focus-visible:ring-ring/40"
     >
-      <span className="inline-flex size-11 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground">
-        <BellRing className="size-5" />
+      <span className="inline-flex size-12 shrink-0 items-center justify-center rounded-lg bg-navy text-marigold">
+        <BellRing className="size-[22px]" />
       </span>
-      <span className="text-lg font-bold text-foreground">{t.waiter.startShift}</span>
+      <span className="min-w-0 flex-1 text-lg leading-snug font-semibold">{t.waiter.startShift}</span>
+      <ChevronRight className="size-5 shrink-0" />
     </button>
   );
 }

@@ -1,138 +1,91 @@
 "use client";
 
-import { useRef, useState, useEffect } from "react";
-import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { useT } from "@/i18n/client";
-import { QRCodeCanvas } from "qrcode.react";
+import { useRef, useState } from "react";
+import { QRCodeSVG } from "qrcode.react";
 import { Download, Printer, RefreshCw } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { useConfirm } from "@/components/ui/confirm";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Notice } from "@/components/ui/notice";
+import type { OwnerTable } from "@/components/tables/TablesBoard";
+import { downloadSticker, printStickers } from "@/components/tables/stickers";
+import { useT } from "@/i18n/client";
+import { send } from "@/lib/send";
+import { errorText } from "@/lib/utils";
 
-interface QRCodeModalProps {
-  isOpen: boolean;
+/** One table's QR sticker: print it, download it, or replace a lost one. */
+export function QRCodeModal({
+  table,
+  url,
+  restaurantName,
+  onClose,
+  onNewCode,
+}: {
+  table: OwnerTable;
+  url: string;
+  restaurantName: string;
   onClose: () => void;
-  tableId: string;
-  tableNumber: string;
-  qrCodeUrl: string;
-  onRegenerate: () => void;
-}
-
-export function QRCodeModal({ isOpen, onClose, tableId, tableNumber, qrCodeUrl, onRegenerate }: QRCodeModalProps) {
+  onNewCode: (token: string) => void;
+}) {
   const t = useT();
   const tb = t.dash.tables;
-  const qrRef = useRef<HTMLDivElement>(null);
-  const [isRegenerating, setIsRegenerating] = useState(false);
+  const { confirm, confirmDialog } = useConfirm();
+  const code = useRef<HTMLDivElement>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const title = t.common.table(table.tableNumber);
+  const sticker = () => ({ title, svg: code.current?.querySelector("svg")?.outerHTML ?? "" });
 
-  // We need to store local URL to instantly update it when regeneration finishes
-  const [localUrl, setLocalUrl] = useState(qrCodeUrl);
-
-  useEffect(() => {
-    setLocalUrl(qrCodeUrl);
-  }, [qrCodeUrl]);
-
-  const handleDownload = () => {
-    if (!qrRef.current) return;
-    const canvas = qrRef.current.querySelector("canvas");
-    if (!canvas) return;
-
-    const url = canvas.toDataURL("image/png");
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `Table-${tableNumber}-QR.png`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-  };
-
-  const handlePrint = () => {
-    if (!qrRef.current) return;
-    const canvas = qrRef.current.querySelector("canvas");
-    if (!canvas) return;
-
-    const imgUrl = canvas.toDataURL("image/png");
-    const printWindow = window.open("", "_blank");
-    if (!printWindow) return;
-
-    printWindow.document.write(`
-      <html>
-        <head>
-          <title>${t.common.table(tableNumber)}</title>
-          <style>
-            body { display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100vh; font-family: sans-serif; margin: 0; }
-            img { width: 300px; height: 300px; }
-            h1 { font-size: 2rem; margin-top: 1rem; }
-            p { color: #666; }
-          </style>
-        </head>
-        <body>
-          <img src="${imgUrl}" />
-          <h1>${t.common.table(tableNumber)}</h1>
-          <p>${tb.scanToOrder}</p>
-          <script>
-            window.onload = () => { window.print(); window.close(); }
-          </script>
-        </body>
-      </html>
-    `);
-    printWindow.document.close();
-  };
-
-  const handleRegenerate = async () => {
-    if (!window.confirm(tb.newQrConfirm)) return;
-    setIsRegenerating(true);
+  const renew = async () => {
+    if (!(await confirm({ title: tb.newQrConfirm, text: tb.newQrText, yes: tb.newQr, danger: true }))) return;
+    setBusy(true);
+    setError(null);
     try {
-      const res = await fetch(`/api/tables/${tableId}/regenerate-qr`, { method: "POST" });
-      if (res.ok) {
-        const data = await res.json();
-        // data.qrCodeToken is the new token
-        // Let's assume the caller will trigger onRegenerate() which fetches table data again
-        // but we can locally patch it quickly if the URL structure is known, but it's safer to just call onRegenerate and close/refresh.
-        onRegenerate();
-        onClose(); 
-      }
+      const { qrCodeToken } = await send<{ qrCodeToken: string }>(`/api/tables/${table.id}/regenerate-qr`);
+      onNewCode(qrCodeToken);
     } catch (err) {
-      console.error("Failed to regenerate QR", err);
+      setError(errorText(err, t.common.error));
     } finally {
-      setIsRegenerating(false);
+      setBusy(false);
     }
   };
 
   return (
-    <Dialog open={isOpen} onOpenChange={onClose}>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>{tb.qrTitle(tableNumber)}</DialogTitle>
-        </DialogHeader>
+    <>
+      <Dialog open onOpenChange={(open) => !open && onClose()}>
+        <DialogContent className="sm:max-w-sm">
+          <DialogHeader>
+            <DialogTitle>{tb.qrTitle(table.tableNumber)}</DialogTitle>
+          </DialogHeader>
+          {error && <Notice>{error}</Notice>}
 
-        <div className="flex flex-col items-center rounded-2xl border border-border bg-white p-5" ref={qrRef}>
-          <QRCodeCanvas 
-            value={localUrl} 
-            size={200}
-            level="H"
-            includeMargin={true}
-          />
-          <p className="mt-3 text-xl font-bold text-foreground">{t.common.table(tableNumber)}</p>
-          <p className="text-[15px] text-muted-foreground">{tb.scanToOrder}</p>
-        </div>
+          <div className="overflow-hidden rounded-2xl border border-border bg-white text-center">
+            <p className="truncate bg-navy px-4 py-2.5 text-[15px] font-semibold text-white">{restaurantName}</p>
+            <div ref={code} className="mx-auto w-52 pt-4 [&>svg]:h-auto [&>svg]:w-full">
+              <QRCodeSVG value={url} level="H" marginSize={1} />
+            </div>
+            <p className="mt-2 text-2xl font-semibold tracking-[-0.02em]">{title}</p>
+            <p className="mx-auto mt-2 mb-5 w-fit rounded-full bg-marigold px-4 py-1 text-[15px] font-semibold text-navy">{tb.scanToOrder}</p>
+          </div>
 
-        <div className="grid grid-cols-2 gap-3">
-          <Button type="button" variant="outline" onClick={handlePrint}>
-            <Printer />
-            {tb.print}
-          </Button>
-          <Button type="button" onClick={handleDownload}>
-            <Download />
-            {tb.download}
-          </Button>
-        </div>
+          <div className="grid grid-cols-2 gap-3">
+            <Button type="button" variant="outline" onClick={() => downloadSticker(sticker(), restaurantName, tb.scanToOrder, `Table-${table.tableNumber}-QR.png`)}>
+              <Download /> {tb.download}
+            </Button>
+            <Button type="button" onClick={() => printStickers([sticker()], restaurantName, tb.scanToOrder)}>
+              <Printer /> {tb.print}
+            </Button>
+          </div>
 
-        <div className="border-t border-border pt-4">
-          <p className="mb-2 text-sm text-muted-foreground">{tb.newQrHint}</p>
-          <Button type="button" variant="destructive" size="sm" onClick={handleRegenerate} disabled={isRegenerating} className="w-full">
-            <RefreshCw className={isRegenerating ? "animate-spin" : ""} />
-            {isRegenerating ? tb.making : tb.newQr}
-          </Button>
-        </div>
-      </DialogContent>
-    </Dialog>
+          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-border pt-4">
+            <p className="text-sm text-muted-foreground">{tb.newQrHint}</p>
+            <Button type="button" variant="destructive" size="sm" onClick={renew} disabled={busy}>
+              <RefreshCw className={busy ? "animate-spin" : ""} /> {busy ? tb.making : tb.newQr}
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+      {confirmDialog}
+    </>
   );
 }

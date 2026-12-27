@@ -9,9 +9,11 @@ const POLL_MS = 5000;
 /**
  * Fetches `url` now and every `intervalMs` while the page is visible.
  * Keeps the last good data when a request fails (patchy 4G) and reports the error.
+ * Pass `initial` when the server already sent the first answer with the page.
  */
-export function usePoll<T>(url: string, intervalMs = POLL_MS) {
-  const [data, setData] = useState<T | null>(null);
+export function usePoll<T>(url: string, intervalMs = POLL_MS, initial: T | null = null) {
+  const [data, setData] = useState<T | null>(initial);
+  const [hasInitial] = useState(initial !== null);
   const [error, setError] = useState<string | null>(null);
   const [fetchedAt, setFetchedAt] = useState(0);
   const t = useT();
@@ -33,7 +35,7 @@ export function usePoll<T>(url: string, intervalMs = POLL_MS) {
     const tick = () => {
       if (document.visibilityState === "visible") void refresh();
     };
-    tick();
+    if (!hasInitial) tick();
     const timer = setInterval(tick, intervalMs);
     document.addEventListener("visibilitychange", tick);
     window.addEventListener("online", tick);
@@ -42,7 +44,7 @@ export function usePoll<T>(url: string, intervalMs = POLL_MS) {
       document.removeEventListener("visibilitychange", tick);
       window.removeEventListener("online", tick);
     };
-  }, [refresh, intervalMs]);
+  }, [refresh, intervalMs, hasInitial]);
 
   return { data, error, fetchedAt, refresh };
 }

@@ -5,7 +5,8 @@ import { RATING_WINDOW_MS, sessionFromCookie } from "@/lib/table-session";
 import { errMsg } from "@/i18n/server";
 
 // POST /api/public/feedback { slug, token, rating: 1 | 2 | 3, comment? }
-// Only the phone whose bill was just paid can rate, and only once.
+// Only the phone whose bill was just paid can rate, one rating per bill. The smiley is
+// saved on the tap; sending again (another smiley, or a comment) updates that same rating.
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
@@ -29,19 +30,11 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ message: await errMsg("rateAfterPay") }, { status: 403 });
     }
 
-    const existing = await prisma.feedback.findUnique({ where: { sessionId: session.id }, select: { id: true } });
-    if (existing) {
-      return NextResponse.json({ message: await errMsg("alreadyRated") }, { status: 409 });
-    }
-
-    await prisma.feedback.create({
-      data: {
-        restaurantId: table.restaurantId,
-        sessionId: session.id,
-        tableNumber: table.tableNumber,
-        rating,
-        comment: typeof body.comment === "string" ? body.comment.trim().slice(0, 500) : "",
-      },
+    const comment = typeof body.comment === "string" ? body.comment.trim().slice(0, 500) : "";
+    await prisma.feedback.upsert({
+      where: { sessionId: session.id },
+      create: { restaurantId: table.restaurantId, sessionId: session.id, tableNumber: table.tableNumber, rating, comment },
+      update: { rating, ...(comment && { comment }) },
     });
 
     return NextResponse.json({ success: true }, { status: 201 });

@@ -4,14 +4,15 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { signIn } from "next-auth/react";
 import Link from "next/link";
-import { ChevronRight, MessageCircle, RefreshCw, Store } from "lucide-react";
+import { ArrowRight, Loader2, MessageCircle, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { PhoneInput } from "@/components/ui/phone-input";
 import { Notice } from "@/components/ui/notice";
-import { AuthShell, FormCard } from "@/components/auth/AuthShell";
+import { OtpInput } from "@/components/ui/otp-input";
+import { PhoneInput } from "@/components/ui/phone-input";
+import { AuthShell, FormCard, textLink } from "@/components/auth/AuthShell";
 import { useT } from "@/i18n/client";
+import { send } from "@/lib/send";
 import { errorText } from "@/lib/utils";
 
 // PHONE: type mobile number. CODE: 6-digit WhatsApp code.
@@ -20,17 +21,10 @@ type Step = "PHONE" | "CODE" | "PICK";
 type StaffRestaurant = { userId: string; restaurantName: string; role: string };
 
 const REMEMBER_KEY = "restro.waiterLogin";
-async function postJson(url: string, body: unknown) {
-  const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.message || "");
-  return data;
-}
 
 export default function WaiterLoginPage() {
   const router = useRouter();
   const t = useT();
-  const errorMessage = (err: unknown) => errorText(err, t.common.error);
   const [step, setStep] = useState<Step>("PHONE");
   const [phone, setPhone] = useState("");
   const [otp, setOtp] = useState("");
@@ -72,11 +66,22 @@ export default function WaiterLoginPage() {
   }, []);
 
   useEffect(() => {
-    if (countdown > 0) {
-      const timer = setTimeout(() => setCountdown(countdown - 1), 1000);
-      return () => clearTimeout(timer);
-    }
+    if (countdown <= 0) return;
+    const timer = setTimeout(() => setCountdown(countdown - 1), 1000);
+    return () => clearTimeout(timer);
   }, [countdown]);
+
+  /** One request at a time; a failure shows its message and frees the buttons. */
+  const run = async (work: () => Promise<void>) => {
+    setError(null);
+    setIsLoading(true);
+    try {
+      await work();
+    } catch (err) {
+      setError(errorText(err, t.common.error));
+      setIsLoading(false);
+    }
+  };
 
   const logIn = async (withTicket: string, userId: string) => {
     const res = await signIn("credentials", { redirect: false, type: "staff-ticket", ticket: withTicket, userId });
@@ -85,15 +90,10 @@ export default function WaiterLoginPage() {
     router.refresh();
   };
 
-  const sendCode = async (e?: React.FormEvent) => {
-    e?.preventDefault();
-    setError(null);
-    if (cleanedPhone.length !== 10) return setError(t.err.invalidPhone);
-
-    setIsLoading(true);
-    setDevOtp(null);
-    try {
-      const data = await postJson("/api/auth/staff/send-code", { phone: cleanedPhone });
+  const sendCode = () =>
+    run(async () => {
+      setDevOtp(null);
+      const data = await send<{ devOtp?: string }>("/api/auth/staff/send-code", { phone: cleanedPhone });
       if (data.devOtp) setDevOtp(data.devOtp);
       try {
         localStorage.setItem(REMEMBER_KEY, JSON.stringify({ phone: cleanedPhone }));
@@ -103,86 +103,51 @@ export default function WaiterLoginPage() {
       setOtp("");
       setCountdown(60);
       setStep("CODE");
-    } catch (err) {
-      setError(errorMessage(err));
-    } finally {
       setIsLoading(false);
-    }
-  };
+    });
 
-  const verify = async (code: string) => {
-    setError(null);
-    setIsLoading(true);
-    try {
-      const data = await postJson("/api/auth/staff/verify", { phone: cleanedPhone, otp: code });
+  const verify = (code: string) =>
+    run(async () => {
+      const data = await send<{ ticket: string; restaurants: StaffRestaurant[] }>("/api/auth/staff/verify", { phone: cleanedPhone, otp: code });
+      if (data.restaurants.length === 1) return logIn(data.ticket, data.restaurants[0].userId);
       setTicket(data.ticket);
-      if (data.restaurants.length === 1) {
-        await logIn(data.ticket, data.restaurants[0].userId);
-        return;
-      }
       setRestaurants(data.restaurants);
       setStep("PICK");
       setIsLoading(false);
-    } catch (err) {
-      setError(errorMessage(err));
-      setIsLoading(false);
-    }
-  };
+    });
 
-  const onOtpChange = (value: string) => {
-    const digits = value.replace(/\D/g, "").slice(0, 6);
+  const onOtpChange = (digits: string) => {
     setOtp(digits);
     // No extra button tap: check the code as soon as all 6 digits are in
     if (digits.length === 6 && !isLoading) void verify(digits);
   };
 
-  const pick = async (userId: string) => {
-    setError(null);
-    setIsLoading(true);
-    try {
-      await logIn(ticket, userId);
-    } catch (err) {
-      setError(errorMessage(err));
-      setIsLoading(false);
-    }
-  };
-
   return (
     <AuthShell
-      title={t.auth.waiterLogin}
-      backLabel={t.common.back}
+      title={step === "PHONE" ? t.auth.waiterLogin : step === "CODE" ? t.common.code : t.auth.pickRestaurant}
+      sub={step === "CODE" ? t.common.codeSentTo(cleanedPhone) : undefined}
       footer={
-        <Link href="/login" className="font-semibold text-primary hover:underline">
-          {t.auth.ownerLogin}
-        </Link>
+        step === "PHONE" && (
+          <Link href="/login" className={textLink}>
+            {t.auth.ownerLogin}
+          </Link>
+        )
       }
     >
-      <div className="flex flex-col items-center gap-3 text-center">
-        <span className="inline-flex size-16 items-center justify-center rounded-full bg-primary text-primary-foreground">
-          <Store className="size-8" />
-        </span>
-        <h1 className="text-2xl font-bold text-foreground">
-          {step === "PHONE" ? t.auth.waiterLogin : step === "CODE" ? t.common.code : t.auth.pickRestaurant}
-        </h1>
-        {step === "CODE" && <p className="max-w-sm text-base text-muted-foreground">{t.common.codeSentTo(cleanedPhone)}</p>}
-      </div>
-
-      {error && <Notice>{error}</Notice>}
-
       {step === "PHONE" && (
         <FormCard>
-          <form onSubmit={sendCode} className="flex flex-col gap-5">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              void sendCode();
+            }}
+            className="flex flex-col gap-5"
+          >
             <div className="space-y-2">
               <Label htmlFor="waiter-phone">{t.common.mobile}</Label>
-              <PhoneInput
-                id="waiter-phone"
-                placeholder="98765 43210"
-                autoFocus
-                value={phone}
-                onChange={(e) => setPhone(e.target.value.replace(/\D/g, ""))}
-                required
-              />
+              <PhoneInput id="waiter-phone" placeholder="98765 43210" autoFocus value={phone} onChange={(e) => setPhone(e.target.value.replace(/\D/g, ""))} required className="h-14" />
             </div>
+            {error && <Notice>{error}</Notice>}
             <Button type="submit" variant="success" size="lg" className="w-full" disabled={isLoading || cleanedPhone.length !== 10}>
               <MessageCircle />
               {isLoading ? t.common.sending : t.common.getCode}
@@ -198,79 +163,48 @@ export default function WaiterLoginPage() {
               e.preventDefault();
               if (otp.length === 6) void verify(otp);
             }}
-            className="flex flex-col gap-5"
+            className="flex flex-col gap-4"
           >
             {devOtp && (
               <Notice tone="info">
-                <p>
-                  {t.common.testCode}{" "}
-                  <button
-                    type="button"
-                    onClick={() => onOtpChange(devOtp)}
-                    className="rounded-md bg-card px-2 py-0.5 font-mono font-bold tracking-wider text-foreground underline"
-                  >
-                    {devOtp}
-                  </button>
-                </p>
+                {t.common.testCode}{" "}
+                <button type="button" onClick={() => onOtpChange(devOtp)} className="num rounded-md bg-card px-2 py-0.5 font-semibold tracking-wider text-foreground underline">
+                  {devOtp}
+                </button>
               </Notice>
             )}
-
-            <div className="space-y-2">
-              <Label htmlFor="otp-input" className="sr-only">{t.common.code}</Label>
-              <Input
-                id="otp-input"
-                type="text"
-                inputMode="numeric"
-                autoComplete="one-time-code"
-                maxLength={6}
-                autoFocus
-                placeholder="------"
-                value={otp}
-                onChange={(e) => onOtpChange(e.target.value)}
-                required
-                className="h-14 text-center font-mono text-2xl font-bold tracking-[0.6em]"
-              />
-              <div className="flex items-center justify-between pt-1 text-[15px]">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setError(null);
-                    setStep("PHONE");
-                  }}
-                  className="font-semibold text-primary hover:underline"
-                >
-                  {t.common.changeNumber}
-                </button>
-                {countdown > 0 ? (
-                  <span className="font-semibold tabular-nums text-muted-foreground">{t.common.resendIn(String(countdown).padStart(2, "0"))}</span>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => sendCode()}
-                    disabled={isLoading}
-                    className="inline-flex items-center gap-1.5 font-semibold text-primary hover:underline"
-                  >
-                    <RefreshCw className="size-4" /> {t.common.resend}
-                  </button>
-                )}
-              </div>
-            </div>
-
+            <OtpInput id="otp-input" aria-label={t.common.code} autoFocus value={otp} onDigits={onOtpChange} required />
+            {error && <Notice>{error}</Notice>}
             <Button type="submit" size="lg" className="w-full" disabled={isLoading || otp.length !== 6}>
-              {isLoading ? (
-                <>
-                  <RefreshCw className="animate-spin" /> {t.auth.loggingIn}
-                </>
-              ) : (
-                t.auth.login
-              )}
+              {isLoading && <Loader2 className="animate-spin" />}
+              {isLoading ? t.auth.loggingIn : t.auth.login}
             </Button>
+            <div className="flex min-h-11 items-center justify-between gap-3 text-base">
+              <button
+                type="button"
+                onClick={() => {
+                  setError(null);
+                  setStep("PHONE");
+                }}
+                className={textLink}
+              >
+                {t.common.changeNumber}
+              </button>
+              {countdown > 0 ? (
+                <span className="num text-[15px] text-[#55575e]">{t.common.resendIn(String(countdown).padStart(2, "0"))}</span>
+              ) : (
+                <button type="button" onClick={() => void sendCode()} disabled={isLoading} className={`inline-flex items-center gap-1.5 ${textLink}`}>
+                  <RefreshCw aria-hidden className="size-4" /> {t.common.resend}
+                </button>
+              )}
+            </div>
           </form>
         </FormCard>
       )}
 
       {step === "PICK" && (
         <div className="flex flex-col gap-3">
+          {error && <Notice>{error}</Notice>}
           {restaurants.map((r) => {
             const current = r.userId === currentUserId;
             return (
@@ -278,19 +212,17 @@ export default function WaiterLoginPage() {
                 key={r.userId}
                 type="button"
                 disabled={isLoading || current}
-                onClick={() => pick(r.userId)}
-                className="flex items-center gap-4 rounded-2xl border-[1.5px] border-input bg-card p-4 text-left transition-colors hover:border-primary disabled:opacity-60"
+                onClick={() => void run(() => logIn(ticket, r.userId))}
+                className="flex items-center gap-4 rounded-[22px] border border-white/70 bg-card p-4 text-left shadow-panel transition-colors outline-none hover:border-primary focus-visible:ring-4 focus-visible:ring-ring/35 disabled:bg-card/60 disabled:shadow-none"
               >
-                <span className="inline-flex size-12 shrink-0 items-center justify-center rounded-xl bg-primary-soft text-lg font-bold text-primary">
-                  {r.restaurantName.charAt(0).toUpperCase()}
+                <span aria-hidden className="inline-flex size-[52px] shrink-0 items-center justify-center rounded-lg bg-marigold text-xl font-bold text-navy">
+                  {[...r.restaurantName][0]?.toUpperCase()}
                 </span>
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate text-lg font-bold text-foreground">{r.restaurantName}</span>
-                  <span className="block text-[15px] text-muted-foreground">
-                    {current ? t.auth.youAreHere : r.role === "WAITER" ? t.auth.roleWaiter : r.role === "MANAGER" ? t.auth.roleManager : t.auth.roleOwner}
-                  </span>
+                  <span className="block truncate text-lg font-semibold tracking-[-0.015em] text-foreground">{r.restaurantName}</span>
+                  <span className="block text-base text-[#55575e]">{current ? t.auth.youAreHere : r.role === "WAITER" ? t.auth.roleWaiter : r.role === "MANAGER" ? t.auth.roleManager : t.auth.roleOwner}</span>
                 </span>
-                <ChevronRight className="size-5 text-muted-foreground" />
+                {!current && <ArrowRight aria-hidden className="size-5 text-primary" />}
               </button>
             );
           })}

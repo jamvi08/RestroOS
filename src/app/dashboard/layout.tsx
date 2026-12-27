@@ -4,6 +4,8 @@ import { authOptions } from "@/lib/auth";
 import prisma from "@/lib/prisma";
 import { DashboardShell } from "@/components/dashboard/DashboardShell";
 import { PendingApproval } from "@/components/dashboard/PendingApproval";
+import { usualForWeekday } from "@/lib/insights";
+import { getPulse } from "@/lib/pulse";
 import { LangProvider } from "@/i18n/client";
 import { resolveLang } from "@/i18n/server";
 
@@ -15,7 +17,11 @@ export default async function DashboardLayout({ children }: { children: React.Re
 
   const user = await prisma.users.findUnique({
     where: { id: session.user.id },
-    select: { name: true, role: true, restaurants: { select: { name: true, status: true, defaultLang: true } } },
+    select: {
+      name: true,
+      role: true,
+      restaurants: { select: { id: true, name: true, logo: true, currency: true, status: true, defaultLang: true } },
+    },
   });
 
   if (user?.role === "SUPERADMIN") {
@@ -37,9 +43,20 @@ export default async function DashboardLayout({ children }: { children: React.Re
     );
   }
 
+  const restaurant = user?.restaurants;
+  if (!user || !restaurant) redirect("/login");
+  const [pulse, usual] = await Promise.all([getPulse(restaurant.id), usualForWeekday(restaurant.id)]);
+
   return (
     <LangProvider lang={lang}>
-      <DashboardShell>{children}</DashboardShell>
+      <DashboardShell
+        restaurant={{ name: restaurant.name, logo: restaurant.logo, currency: restaurant.currency }}
+        userName={user.name}
+        pulse={pulse}
+        usual={usual}
+      >
+        {children}
+      </DashboardShell>
     </LangProvider>
   );
 }

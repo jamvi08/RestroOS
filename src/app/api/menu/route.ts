@@ -64,7 +64,7 @@ export async function POST(req: Request) {
     if (notApproved) return notApproved;
 
     const body = await req.json();
-    const { name, description, price, categoryId, imageUrl, isVeg, isSpicy, isAvailable } = body;
+    const { name, description, price, categoryId, imageUrl, isVeg, isSpicy, isAvailable, isBestseller } = body;
 
     if (!name || !price || !categoryId) {
       return NextResponse.json({ message: await errMsg("dishFieldsNeeded") }, { status: 400 });
@@ -93,6 +93,7 @@ export async function POST(req: Request) {
         isVeg: isVeg !== undefined ? isVeg : true,
         isSpicy: isSpicy !== undefined ? isSpicy : false,
         isAvailable: isAvailable !== undefined ? isAvailable : true,
+        isBestseller: isBestseller === true,
       },
       include: {
         categories: true

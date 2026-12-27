@@ -48,6 +48,7 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
     if (body.isVeg !== undefined) dataToUpdate.isVeg = body.isVeg;
     if (body.isSpicy !== undefined) dataToUpdate.isSpicy = body.isSpicy;
     if (body.isAvailable !== undefined) dataToUpdate.isAvailable = body.isAvailable;
+    if (typeof body.isBestseller === "boolean") dataToUpdate.isBestseller = body.isBestseller;
     if (body.isActive !== undefined) dataToUpdate.isActive = body.isActive;
 
     // Verify category if changed

@@ -2,184 +2,263 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { signOut } from "next-auth/react";
-import { Check, X, LogOut, Store, MapPin, Phone, Mail, RotateCcw } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { Ban, Check, ChevronDown, Mail, MapPin, MessageCircle, Phone, RotateCcw, Search, Store, X } from "lucide-react";
+import { EmptyState, SectionTitle } from "@/components/dashboard/PageHeader";
+import { pctChange } from "@/components/spice/SpiceTile";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { Chip, type ChipTone } from "@/components/ui/chip";
+import { useConfirm } from "@/components/ui/confirm";
+import { Input } from "@/components/ui/input";
 import { Notice } from "@/components/ui/notice";
-import { Logo } from "@/components/brand/Logo";
-import { EmptyState } from "@/components/dashboard/PageHeader";
-import { cn } from "@/lib/utils";
+import { SegmentedLinks } from "@/components/ui/segmented";
+import { formatDayMonth } from "@/lib/dates";
+import { needsCall, type Health, type PlatformRestaurant } from "@/lib/platform-health";
+import { send } from "@/lib/send";
+import { cn, commas, errorText, formatPrice } from "@/lib/utils";
+import type { AdminView } from "./views";
 
 type Status = "PENDING" | "APPROVED" | "REJECTED";
 
-interface Restaurant {
-  id: string;
-  name: string;
-  address: string | null;
-  phone: string | null;
-  status: Status;
-  createdAt: string;
-  ownerName: string | null;
-  ownerEmail: string | null;
+const TONE: Record<Health, ChipTone> = { WAITING: "marigold", LIVE: "green", SLOWING: "amber", QUIET: "red", SETUP: "indigo", BLOCKED: "plain" };
+const days = (n: number) => (n <= 0 ? "today" : n === 1 ? "yesterday" : `${n} days ago`);
+
+/** The state in words, with the number that explains it. */
+function stateText(r: PlatformRestaurant) {
+  if (r.health === "QUIET") return `No orders for ${r.quietDays} days`;
+  if (r.health === "SLOWING") return `${r.week} orders this week, usually ${r.usualWeek}`;
+  if (r.health === "SETUP") return [r.dishes === 0 && "no menu", r.tables === 0 && "no tables", r.waiters === 0 && "no waiter"].filter(Boolean).join(", ").replace(/^./, (c) => c.toUpperCase()) || "Ready, no order yet";
+  return null;
+}
+const NAME: Record<Health, string> = { WAITING: "Waiting", LIVE: "Live", SLOWING: "Slowing down", QUIET: "Gone quiet", SETUP: "Setting up", BLOCKED: "Blocked" };
+
+function Contact({ r }: { r: PlatformRestaurant }) {
+  return (
+    <ul className="space-y-2 text-[15px] text-[#55575e]">
+      {r.ownerEmail && (
+        <li className="flex gap-2.5">
+          <Mail role="img" aria-label="Email" className="mt-0.5 size-[18px] shrink-0" /> <span className="min-w-0 break-all">{r.ownerEmail}</span>
+        </li>
+      )}
+      {r.phone && (
+        <li className="flex gap-2.5">
+          <Phone role="img" aria-label="Phone" className="mt-0.5 size-[18px] shrink-0" /> <span className="num">{r.phone}</span>
+        </li>
+      )}
+      {r.address && (
+        <li className="flex gap-2.5">
+          <MapPin role="img" aria-label="Address" className="mt-0.5 size-[18px] shrink-0" /> <span className="min-w-0 break-words">{r.address}</span>
+        </li>
+      )}
+    </ul>
+  );
 }
 
-const tabs: { status: Status; label: string }[] = [
-  { status: "PENDING", label: "Waiting" },
-  { status: "APPROVED", label: "Approved" },
-  { status: "REJECTED", label: "Rejected" },
-];
+/** Orders a day for two weeks, as small bars. */
+function Bars({ values }: { values: number[] }) {
+  const max = Math.max(1, ...values);
+  return (
+    <span aria-hidden className="flex h-8 items-end gap-[3px]">
+      {values.map((v, i) => (
+        <span key={i} className={cn("w-[5px] rounded-[2px]", v > 0 ? "bg-primary" : "bg-[#ddd5c7]")} style={{ height: `${v > 0 ? Math.max(12, (v / max) * 100) : 8}%` }} />
+      ))}
+    </span>
+  );
+}
 
-export function AdminRestaurants({ adminName, restaurants }: { adminName: string; restaurants: Restaurant[] }) {
+const cols = "lg:grid-cols-[minmax(0,1.7fr)_minmax(0,1.5fr)_7.5rem_5rem_10rem_7.5rem_1.25rem]";
+
+export function AdminRestaurants({ restaurants, view }: { restaurants: PlatformRestaurant[]; view: AdminView }) {
   const router = useRouter();
-  const [tab, setTab] = useState<Status>("PENDING");
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [query, setQuery] = useState("");
+  const { confirm, confirmDialog } = useConfirm();
 
-  const setStatus = async (r: Restaurant, status: Status) => {
-    if (status === "REJECTED" && !window.confirm(`Reject ${r.name}? The owner won't be able to use the dashboard.`)) return;
+  const setStatus = async (r: PlatformRestaurant, status: Status) => {
+    if (status === "REJECTED") {
+      const open = r.health !== "WAITING";
+      const ok = await confirm({
+        title: `${open ? "Block" : "Reject"} ${r.name}?`,
+        text: open ? "The owner and staff lose access, and guests can't order from the QR menu." : "The owner will see that the restaurant was not approved.",
+        yes: open ? "Block" : "Reject",
+        danger: true,
+      });
+      if (!ok) return;
+    }
     setBusyId(r.id);
     setError(null);
     try {
-      const res = await fetch(`/api/admin/restaurants/${r.id}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ status }),
-      });
-      if (!res.ok) {
-        const data = await res.json().catch(() => ({}));
-        throw new Error(data.message || "Could not update the restaurant.");
-      }
+      await send(`/api/admin/restaurants/${r.id}`, { status }, "PATCH");
       router.refresh();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not update the restaurant.");
+      setError(errorText(err, "Could not update the restaurant."));
     } finally {
       setBusyId(null);
     }
   };
 
-  const shown = restaurants.filter((r) => r.status === tab);
-  const count = (s: Status) => restaurants.filter((r) => r.status === s).length;
+  const waiting = restaurants.filter((r) => r.health === "WAITING");
+  const known = restaurants.filter((r) => r.health !== "WAITING");
+  const inView: Record<AdminView, (r: PlatformRestaurant) => boolean> = {
+    all: () => true,
+    live: (r) => r.week > 0 && r.health !== "BLOCKED",
+    call: needsCall,
+    setup: (r) => r.health === "SETUP",
+    blocked: (r) => r.health === "BLOCKED",
+  };
+  const label: Record<AdminView, string> = { all: "All", live: "Ordering", call: "Need a call", setup: "Setting up", blocked: "Blocked" };
+  const q = query.trim().toLowerCase();
+  const shown = known
+    .filter(inView[view])
+    .filter((r) => !q || [r.name, r.ownerName, r.ownerEmail, r.phone, r.address].some((x) => x?.toLowerCase().includes(q)))
+    .sort((a, b) => b.sales - a.sales || b.createdAt.localeCompare(a.createdAt));
 
   return (
-    <div className="min-h-dvh bg-background">
-      <header className="border-b border-border bg-card">
-        <div className="mx-auto flex h-16 max-w-4xl items-center justify-between px-4">
-          <Logo href="/admin" />
-          <Button variant="outline" size="sm" onClick={() => signOut({ callbackUrl: "/" })}>
-            <LogOut />
-            Log out
-          </Button>
-        </div>
-      </header>
+    <>
+      {error && <Notice>{error}</Notice>}
 
-      <main className="mx-auto max-w-4xl space-y-6 px-4 py-6 md:py-10">
-        <div className="space-y-1">
-          <h1 className="text-2xl font-bold tracking-tight text-foreground md:text-3xl">Restaurant requests</h1>
-          <p className="text-base text-muted-foreground">
-            Hi {adminName.split(" ")[0]}. Approve real restaurants so their owners can start using RestroOS.
-          </p>
-        </div>
-
-        <div role="tablist" className="flex gap-2 overflow-x-auto">
-          {tabs.map((t) => (
-            <button
-              key={t.status}
-              role="tab"
-              aria-selected={tab === t.status}
-              onClick={() => setTab(t.status)}
-              className={cn(
-                "inline-flex h-11 shrink-0 items-center gap-2 rounded-full border-[1.5px] px-4 text-[15px] font-semibold",
-                tab === t.status ? "border-primary bg-primary text-primary-foreground" : "border-input bg-card text-foreground"
-              )}
-            >
-              {t.label}
-              <span
-                className={cn(
-                  "rounded-full px-2 text-sm tabular-nums",
-                  tab === t.status ? "bg-white/20" : "bg-muted text-muted-foreground"
-                )}
-              >
-                {count(t.status)}
-              </span>
-            </button>
-          ))}
-        </div>
-
-        {error && <Notice>{error}</Notice>}
-
-        {shown.length === 0 ? (
-          <EmptyState
-            icon={Store}
-            title={tab === "PENDING" ? "No requests waiting" : tab === "APPROVED" ? "No approved restaurants yet" : "No rejected restaurants"}
-            description={tab === "PENDING" ? "New restaurant sign-ups will show up here for you to check." : "Restaurants move here when you change their status."}
-          />
-        ) : (
-          <div className="grid gap-3 md:grid-cols-2">
-            {shown.map((r) => (
-              <article key={r.id} className="flex flex-col gap-4 rounded-2xl border border-border bg-card p-4">
+      {waiting.length > 0 && (
+        <section className="space-y-4">
+          <SectionTitle title={`Waiting for approval · ${waiting.length}`} />
+          <ul className="grid gap-3 md:grid-cols-2 md:gap-4 xl:grid-cols-3">
+            {waiting.map((r) => (
+              <li key={r.id} className="flex flex-col gap-4 rounded-[22px] border border-white/70 bg-card p-5 shadow-panel">
                 <div>
-                  <h2 className="text-lg font-bold text-foreground">{r.name}</h2>
-                  <p className="text-sm text-muted-foreground">
-                    Signed up {new Date(r.createdAt).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}
-                    {r.ownerName && <> · by {r.ownerName}</>}
+                  <h3 className="text-xl leading-snug font-semibold tracking-[-0.02em] break-words text-foreground">{r.name}</h3>
+                  <p className="mt-0.5 text-[15px] text-[#55575e]">
+                    {r.ownerName && `${r.ownerName}, `}signed up {days(r.quietDays)}
                   </p>
                 </div>
-
-                <dl className="space-y-1.5 text-[15px] text-muted-foreground">
-                  {r.ownerEmail && (
-                    <div className="flex items-center gap-2">
-                      <dt className="sr-only">Email</dt>
-                      <Mail className="size-4 shrink-0" />
-                      <dd className="min-w-0 break-all">{r.ownerEmail}</dd>
-                    </div>
-                  )}
-                  {r.phone && (
-                    <div className="flex items-center gap-2">
-                      <dt className="sr-only">Phone</dt>
-                      <Phone className="size-4 shrink-0" />
-                      <dd className="tabular-nums">{r.phone}</dd>
-                    </div>
-                  )}
-                  {r.address && (
-                    <div className="flex items-start gap-2">
-                      <dt className="sr-only">Address</dt>
-                      <MapPin className="mt-0.5 size-4 shrink-0" />
-                      <dd>{r.address}</dd>
-                    </div>
-                  )}
-                </dl>
-
-                <div className="mt-auto flex gap-2">
-                  {r.status !== "APPROVED" && (
-                    <Button variant="success" className="flex-1" disabled={busyId === r.id} onClick={() => setStatus(r, "APPROVED")}>
-                      <Check />
-                      Approve
-                    </Button>
-                  )}
-                  {r.status === "PENDING" && (
-                    <Button variant="destructive" className="flex-1" disabled={busyId === r.id} onClick={() => setStatus(r, "REJECTED")}>
-                      <X />
-                      Reject
-                    </Button>
-                  )}
-                  {r.status === "APPROVED" && (
-                    <Button variant="destructive" className="flex-1" disabled={busyId === r.id} onClick={() => setStatus(r, "REJECTED")}>
-                      <X />
-                      Block
-                    </Button>
-                  )}
-                  {r.status === "REJECTED" && (
-                    <Button variant="outline" className="flex-1" disabled={busyId === r.id} onClick={() => setStatus(r, "PENDING")}>
-                      <RotateCcw />
-                      Move to waiting
-                    </Button>
-                  )}
+                <Contact r={r} />
+                <div className="mt-auto grid grid-cols-2 gap-2.5">
+                  <Button variant="destructive" className="px-3" disabled={busyId === r.id} onClick={() => setStatus(r, "REJECTED")}>
+                    <X /> Reject
+                  </Button>
+                  <Button variant="success" className="px-3" disabled={busyId === r.id} onClick={() => setStatus(r, "APPROVED")}>
+                    <Check /> Approve
+                  </Button>
                 </div>
-              </article>
+              </li>
             ))}
+          </ul>
+        </section>
+      )}
+
+      <section id="list" className="scroll-mt-4 space-y-4">
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+          <SegmentedLinks
+            label="Show"
+            current={view}
+            options={(Object.keys(label) as AdminView[]).map((v) => ({ value: v, label: `${label[v]} ${known.filter(inView[v]).length}`, href: v === "all" ? "/admin" : `/admin?show=${v}` }))}
+          />
+          <div className="relative lg:w-80">
+            <Search aria-hidden className="pointer-events-none absolute top-1/2 left-4 size-5 -translate-y-1/2 text-[#5f6169]" />
+            <Input type="search" aria-label="Search restaurants" placeholder="Name, owner, phone or email" value={query} onChange={(e) => setQuery(e.target.value)} className="pl-12" />
+          </div>
+        </div>
+
+        {shown.length === 0 ? (
+          <EmptyState icon={Store} title={q ? `Nothing found for “${query.trim()}”` : view === "call" ? "Nobody needs a call" : "No restaurants here"} />
+        ) : (
+          <div className="overflow-hidden rounded-[22px] border border-white/70 bg-card shadow-panel md:rounded-2xl">
+            <div aria-hidden className={cn("eyebrow hidden gap-5 border-b border-border px-6 py-3 text-muted-foreground lg:grid", cols)}>
+              <span>Restaurant</span>
+              <span>State</span>
+              <span>14 days</span>
+              <span className="text-right">Orders</span>
+              <span className="text-right">Sales, 30 days</span>
+              <span className="text-right">Last order</span>
+            </div>
+            <ul className="divide-y divide-border">
+              {shown.map((r) => {
+                const change = pctChange(r.sales, r.salesBefore);
+                const digits = (r.phone ?? "").replace(/\D/g, "").slice(-10);
+                const state = stateText(r);
+                return (
+                  <li key={r.id}>
+                    <details className="group">
+                      <summary className={cn("grid list-none grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 px-4 py-4 outline-none hover:bg-muted/60 focus-visible:bg-muted md:px-6 lg:min-h-[76px] lg:gap-5 lg:py-3 [&::-webkit-details-marker]:hidden", cols)}>
+                        <span className="min-w-0">
+                          <span className="block text-[17px] leading-snug font-semibold tracking-[-0.01em] break-words text-foreground">{r.name}</span>
+                          {r.ownerName && <span className="block truncate text-sm text-muted-foreground">{r.ownerName}</span>}
+                        </span>
+                        <span className="col-start-1 flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1 lg:col-auto lg:block">
+                          <Chip tone={TONE[r.health]}>{r.health === "BLOCKED" && !r.lastOrderAt ? "Rejected" : NAME[r.health]}</Chip>
+                          {state && <span className="text-sm leading-snug text-[#55575e] lg:mt-1 lg:block">{state}</span>}
+                        </span>
+                        <span className="max-lg:hidden">
+                          <Bars values={r.daily} />
+                        </span>
+                        <span className="num text-right text-base text-foreground max-lg:hidden">
+                          <span className="sr-only">Orders in 30 days: </span>
+                          {commas(r.orders)}
+                        </span>
+                        <span className="col-start-2 row-start-1 text-right lg:col-auto lg:row-auto">
+                          <span className="sr-only">Sales in 30 days: </span>
+                          <span className="num block text-[17px] font-semibold text-foreground">{formatPrice(Math.round(r.sales))}</span>
+                          {change !== null && r.health !== "BLOCKED" && (
+                            <Chip tone={change <= -5 ? "red" : change >= 5 ? "green" : "plain"} title="Against the 30 days before" className="num mt-0.5">
+                              {change > 0 ? "+" : change < 0 ? "−" : "±"}
+                              {Math.abs(change)}%<span className="sr-only"> against the 30 days before</span>
+                            </Chip>
+                          )}
+                        </span>
+                        <span className="text-right text-[15px] text-[#55575e] max-lg:hidden">
+                          <span className="sr-only">Last order: </span>
+                          {r.lastOrderAt ? days(r.quietDays) : "never"}
+                        </span>
+                        <ChevronDown aria-hidden className="col-start-2 row-start-2 size-5 justify-self-end text-muted-foreground transition-transform group-open:rotate-180 lg:col-auto lg:row-auto" />
+                      </summary>
+                      <div className="grid gap-5 bg-muted/55 px-4 py-5 md:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_auto] md:gap-8 md:px-6">
+                        <Contact r={r} />
+                        <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 self-start text-[15px]">
+                          {(
+                            [
+                              ["Joined", formatDayMonth(new Date(r.createdAt)) + ` ${new Date(r.createdAt).getFullYear()}`],
+                              ["Orders, 30 days", commas(r.orders)],
+                              ["Last order", r.lastOrderAt ? days(r.quietDays) : "never"],
+                              ["Dishes", r.dishes],
+                              ["Tables", r.tables],
+                              ["Waiters", r.waiters],
+                            ] as const
+                          ).map(([k, v]) => (
+                            <div key={k} className="contents">
+                              <dt className="text-[#55575e]">{k}</dt>
+                              <dd className="num text-foreground">{v}</dd>
+                            </div>
+                          ))}
+                        </dl>
+                        <div className="flex flex-wrap gap-2.5 self-start md:w-44 md:flex-col">
+                          {digits.length === 10 && (
+                            <>
+                              <a href={`tel:+91${digits}`} className={cn(buttonVariants({ variant: "outline" }), "max-md:flex-1")}>
+                                <Phone /> Call
+                              </a>
+                              <a href={`https://wa.me/91${digits}`} target="_blank" rel="noreferrer" className={cn(buttonVariants({ variant: "outline" }), "max-md:flex-1")}>
+                                <MessageCircle /> WhatsApp
+                              </a>
+                            </>
+                          )}
+                          {r.health === "BLOCKED" ? (
+                            <Button variant="outline" className="max-md:flex-1" disabled={busyId === r.id} onClick={() => setStatus(r, r.lastOrderAt ? "APPROVED" : "PENDING")}>
+                              <RotateCcw /> {r.lastOrderAt ? "Unblock" : "Check again"}
+                            </Button>
+                          ) : (
+                            <Button variant="destructive" className="max-md:flex-1" disabled={busyId === r.id} onClick={() => setStatus(r, "REJECTED")}>
+                              <Ban /> Block
+                            </Button>
+                          )}
+                        </div>
+                      </div>
+                    </details>
+                  </li>
+                );
+              })}
+            </ul>
           </div>
         )}
-      </main>
-    </div>
+      </section>
+      {confirmDialog}
+    </>
   );
 }

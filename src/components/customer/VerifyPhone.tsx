@@ -1,22 +1,16 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { MessageCircle, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { OtpInput } from "@/components/ui/otp-input";
 import { PhoneInput } from "@/components/ui/phone-input";
 import { Notice } from "@/components/ui/notice";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { useT } from "@/i18n/client";
+import { send } from "@/lib/send";
 import { errorText } from "@/lib/utils";
-
-async function postJson(url: string, body: unknown) {
-  const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.message || "");
-  return data;
-}
 
 /**
  * WhatsApp number + 6-digit code on the QR menu. The restaurant decides whether
@@ -49,6 +43,8 @@ export function VerifyPhone({
   const [error, setError] = useState<string | null>(null);
   const [countdown, setCountdown] = useState(0);
   const [devOtp, setDevOtp] = useState<string | null>(null);
+  // It opens by itself after the scan: focus the sheet, not the field, or the keyboard would cover the menu
+  const sheet = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (countdown > 0) {
@@ -64,7 +60,7 @@ export function VerifyPhone({
     setBusy(true);
     setDevOtp(null);
     try {
-      const data = await postJson("/api/public/otp/send", { slug, token, phone });
+      const data = await send<{ devOtp?: string }>("/api/public/otp/send", { slug, token, phone });
       if (data.devOtp) setDevOtp(data.devOtp);
       setOtp("");
       setCountdown(60);
@@ -80,7 +76,7 @@ export function VerifyPhone({
     setError(null);
     setBusy(true);
     try {
-      await postJson("/api/public/otp/verify", { slug, token, phone, otp: code, offers });
+      await send("/api/public/otp/verify", { slug, token, phone, otp: code, offers });
       setStep("PHONE");
       setOtp("");
       onVerified();
@@ -91,15 +87,14 @@ export function VerifyPhone({
     }
   };
 
-  const onOtpChange = (value: string) => {
-    const digits = value.replace(/\D/g, "").slice(0, 6);
+  const onOtpChange = (digits: string) => {
     setOtp(digits);
     if (digits.length === 6 && !busy) void verify(digits);
   };
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent>
+      <DialogContent ref={sheet} initialFocus={sheet}>
         <DialogHeader>
           <DialogTitle>{step === "PHONE" ? t.verifyTitle : t.code}</DialogTitle>
           {(step === "CODE" || required) && (
@@ -113,22 +108,11 @@ export function VerifyPhone({
           <form onSubmit={sendCode} className="flex flex-col gap-4">
             <div className="space-y-2">
               <Label htmlFor="customer-phone">{t.whatsapp}</Label>
-              <PhoneInput
-                id="customer-phone"
-                placeholder="98765 43210"
-                value={phone}
-                onChange={(e) => setPhone(e.target.value.replace(/\D/g, ""))}
-                required
-              />
+              <PhoneInput id="customer-phone" placeholder="98765 43210" value={phone} onChange={(e) => setPhone(e.target.value.replace(/\D/g, ""))} required className="h-14 rounded-xl" />
             </div>
             {/* Unticked by default: offers only with a clear yes */}
-            <label className="flex cursor-pointer items-start gap-3 text-[15px] text-foreground">
-              <input
-                type="checkbox"
-                checked={offers}
-                onChange={(e) => setOffers(e.target.checked)}
-                className="mt-0.5 size-5 shrink-0 accent-[#2b8a3e]"
-              />
+            <label className="flex min-h-11 cursor-pointer items-center gap-3 text-base text-foreground">
+              <input type="checkbox" checked={offers} onChange={(e) => setOffers(e.target.checked)} className="size-[22px] shrink-0 accent-primary" />
               {t.offersOptIn(restaurantName)}
             </label>
             <Button type="submit" variant="success" size="lg" className="w-full" disabled={busy || phone.length !== 10}>
@@ -152,31 +136,20 @@ export function VerifyPhone({
             {devOtp && (
               <Notice tone="info">
                 {t.testCode}{" "}
-                <button type="button" onClick={() => onOtpChange(devOtp)} className="rounded-md bg-card px-2 py-0.5 font-mono font-bold underline">
+                <button type="button" onClick={() => onOtpChange(devOtp)} className="num rounded-md bg-white px-2 py-0.5 font-semibold underline">
                   {devOtp}
                 </button>
               </Notice>
             )}
-            <Input
-              aria-label={t.code}
-              type="text"
-              inputMode="numeric"
-              autoComplete="one-time-code"
-              maxLength={6}
-              autoFocus
-              placeholder="------"
-              value={otp}
-              onChange={(e) => onOtpChange(e.target.value)}
-              className="h-14 text-center font-mono text-2xl font-bold tracking-[0.6em]"
-            />
-            <div className="flex items-center justify-between text-[15px]">
-              <button type="button" onClick={() => setStep("PHONE")} className="font-semibold text-primary">
+            <OtpInput aria-label={t.code} autoFocus value={otp} onDigits={onOtpChange} />
+            <div className="flex items-center justify-between gap-3 text-base">
+              <button type="button" onClick={() => setStep("PHONE")} className="min-h-11 rounded-md font-semibold text-primary outline-none focus-visible:ring-3 focus-visible:ring-ring/35">
                 {t.changeNumber}
               </button>
               {countdown > 0 ? (
-                <span className="font-semibold tabular-nums text-muted-foreground">{t.resendIn(String(countdown).padStart(2, "0"))}</span>
+                <span className="text-[#55575e]">{t.resendIn(String(countdown).padStart(2, "0"))}</span>
               ) : (
-                <button type="button" onClick={() => sendCode()} disabled={busy} className="inline-flex items-center gap-1.5 font-semibold text-primary">
+                <button type="button" onClick={() => sendCode()} disabled={busy} className="inline-flex min-h-11 items-center gap-1.5 rounded-md font-semibold text-primary outline-none focus-visible:ring-3 focus-visible:ring-ring/35">
                   <RefreshCw className="size-4" /> {t.resend}
                 </button>
               )}

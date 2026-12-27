@@ -1,48 +1,30 @@
-import { ArrowDownRight, ArrowUpRight, PackagePlus, TrendingUp, Utensils } from "lucide-react";
-import prisma from "@/lib/prisma";
+import { ArrowDownRight, ArrowUpRight, TrendingUp } from "lucide-react";
 import { requireManagerPage } from "@/lib/dashboard-session";
-import { formatDay, formatHour, formatWeekday, istDateKey, istDayStart, istHour } from "@/lib/dates";
-import { PageHeader, StatCard, EmptyState } from "@/components/dashboard/PageHeader";
+import { billTotals, billsByHour, dishPairs, dishTotals, orderTotals, quietDishes, salesByHour, usualForWeekday, type DishTotal } from "@/lib/insights";
+import { formatDay, formatHour, formatSpan, formatWeekday, formatWeekdayLong, istDateKey, istDayStart, istHour } from "@/lib/dates";
+import { periodFor, RANGE_KEYS } from "@/lib/ranges";
+import { EmptyState, PageHeader, Panel, StatCard, TH } from "@/components/dashboard/PageHeader";
 import { RangeTabs, pickRange } from "@/components/dashboard/RangeTabs";
-import { BarList, ColumnChart, type ColumnDatum } from "@/components/dashboard/charts";
-import { cn, formatPrice } from "@/lib/utils";
+import { RefreshOnActivity } from "@/components/dashboard/PulseProvider";
+import { SalesHero, type HeroPoint, type Metric } from "@/components/dashboard/SalesHero";
+import { BarList, HeatGrid } from "@/components/dashboard/charts";
+import { DishPhoto, SplitBar } from "@/components/dashboard/bits";
+import { pctChange } from "@/components/spice/SpiceTile";
+import { cn, commas, formatPrice } from "@/lib/utils";
 
-const RANGES = ["today", "7d", "30d"] as const;
-type Range = (typeof RANGES)[number];
-// `min`: sold at least this many to count as "selling more than before"
-const RANGE = {
-  today: { days: 1, min: 3 },
-  "7d": { days: 7, min: 5 },
-  "30d": { days: 30, min: 10 },
-} satisfies Record<Range, { days: number; min: number }>;
 const DAY_MS = 24 * 60 * 60 * 1000;
+// Sold at least this many to count as "selling faster than before"
+const RISING_MIN = { today: 3, yesterday: 3, "7d": 5, "30d": 10, month: 10, lastMonth: 10 };
 
-type ItemRow = { menuItemId: string | null; name: string; price: number; _sum: { quantity: number | null } };
-type ItemTotal = { key: string; menuItemId: string | null; name: string; qty: number; revenue: number };
-
-/** One total per dish (a dish whose price changed mid-period has several rows). */
-function totalsByDish(rows: ItemRow[], currentName: Map<string, string>) {
-  const totals = new Map<string, ItemTotal>();
-  for (const r of rows) {
-    const key = r.menuItemId ?? `name:${r.name}`;
-    const qty = r._sum.quantity ?? 0;
-    const t = totals.get(key) ?? { key, menuItemId: r.menuItemId, name: (r.menuItemId && currentName.get(r.menuItemId)) || r.name, qty: 0, revenue: 0 };
-    t.qty += qty;
-    t.revenue += qty * r.price;
-    totals.set(key, t);
-  }
-  return totals;
-}
-
-function Delta({ now, before, versus }: { now: number; before: number; versus: string }) {
-  if (before <= 0) return null;
-  const pct = Math.round(((now - before) / before) * 100);
-  const up = pct >= 0;
-  const Icon = up ? ArrowUpRight : ArrowDownRight;
+/** "12% up" against the period before, for the plain cards. */
+function Change({ now, before, versus }: { now: number; before: number; versus: string }) {
+  const pct = pctChange(now, before);
+  if (pct === null) return null;
+  const Icon = pct > 0 ? ArrowUpRight : ArrowDownRight;
   return (
-    <span className="inline-flex flex-wrap items-center gap-1">
-      <span className={cn("inline-flex items-center font-semibold", up ? "text-success" : "text-destructive")}>
-        <Icon className="size-4" />
+    <span className="flex flex-wrap items-center gap-x-1.5">
+      <span className={cn("inline-flex items-center font-semibold", pct > 0 ? "text-success" : pct < 0 ? "text-destructive-strong" : "text-foreground")}>
+        {pct !== 0 && <Icon className="size-4" />}
         {Math.abs(pct)}%
       </span>
       <span>{versus}</span>
@@ -51,130 +33,114 @@ function Delta({ now, before, versus }: { now: number; before: number; versus: s
 }
 
 export default async function SalesPage({ searchParams }: { searchParams: Promise<{ [key: string]: string | string[] | undefined }> }) {
-  const { restaurantId, currency, lang, t } = await requireManagerPage();
+  const [{ restaurantId, currency, lang, t }, params] = await Promise.all([requireManagerPage(), searchParams]);
   const sl = t.dash.sales;
-  const range = pickRange((await searchParams).range, RANGES);
-  const { days, min } = RANGE[range];
-  const versus = sl.versus[range];
+  const range = pickRange(params.range, RANGE_KEYS);
+  const p = periodFor(range);
+  const oneDay = p.days === 1;
+  const versus = t.dash.versus[range](formatWeekdayLong(p.prevFrom, lang));
   const price = (n: number) => formatPrice(Math.round(n), currency);
+  // Four whole weeks, so every weekday counts the same number of times
+  const weeks = { from: istDayStart(28), to: istDayStart(0) };
 
-  // This period, and the same length of time just before it
-  const now = new Date();
-  const from = istDayStart(days - 1);
-  const prevFrom = new Date(from.getTime() - days * DAY_MS);
-  const prevTo = new Date(now.getTime() - days * DAY_MS);
-  const live = { restaurantId, status: { not: "CANCELLED" as const } };
-  const thisPeriod = { ...live, createdAt: { gte: from } };
-  const lastPeriod = { ...live, createdAt: { gte: prevFrom, lt: prevTo } };
-  const itemsBy = ["menuItemId", "name", "price"] as const;
-
-  const [orders, prevOrders, items, prevItems, bills, prevBills, menu, categories] = await Promise.all([
-    prisma.orders.findMany({ where: thisPeriod, select: { createdAt: true, totalAmount: true } }),
-    prisma.orders.aggregate({ where: lastPeriod, _sum: { totalAmount: true }, _count: true }),
-    prisma.order_items.groupBy({ by: [...itemsBy], where: { orders: thisPeriod }, _sum: { quantity: true } }),
-    prisma.order_items.groupBy({ by: [...itemsBy], where: { orders: lastPeriod }, _sum: { quantity: true } }),
-    prisma.bills.aggregate({ where: { restaurantId, createdAt: { gte: from } }, _sum: { totalAmount: true }, _count: true }),
-    prisma.bills.aggregate({ where: { restaurantId, createdAt: { gte: prevFrom, lt: prevTo } }, _sum: { totalAmount: true }, _count: true }),
-    prisma.menu_items.findMany({ where: { restaurantId }, select: { id: true, name: true, categoryId: true, isActive: true, createdAt: true } }),
-    prisma.categories.findMany({ where: { restaurantId }, select: { id: true, name: true } }),
+  const [orders, bills, dishes, hours, billHours, beforeHours, beforeBillHours, usual, heat, pairs, quiet] = await Promise.all([
+    orderTotals(restaurantId, p),
+    billTotals(restaurantId, p),
+    dishTotals(restaurantId, p),
+    salesByHour(restaurantId, p.from, p.to),
+    billsByHour(restaurantId, p.from, p.to),
+    range === "7d" ? salesByHour(restaurantId, istDayStart(13), istDayStart(6)) : [],
+    range === "7d" ? billsByHour(restaurantId, istDayStart(13), istDayStart(6)) : [],
+    oneDay ? usualForWeekday(restaurantId, range === "yesterday" ? 1 : 0) : null,
+    salesByHour(restaurantId, weeks.from, weeks.to),
+    dishPairs(restaurantId, periodFor("30d")),
+    quietDishes(restaurantId, istDayStart(29)),
   ]);
 
-  const currentName = new Map(menu.map((m) => [m.id, m.name]));
-  const dishes = totalsByDish(items, currentName);
-  const prevDishes = totalsByDish(prevItems, currentName);
-
-  const sales = orders.reduce((s, o) => s + o.totalAmount, 0);
-  const prevSales = prevOrders._sum.totalAmount ?? 0;
-  const itemsSold = [...dishes.values()].reduce((n, d) => n + d.qty, 0);
-  const avgBill = bills._count > 0 ? (bills._sum.totalAmount ?? 0) / bills._count : 0;
-  const prevAvgBill = prevBills._count > 0 ? (prevBills._sum.totalAmount ?? 0) / prevBills._count : 0;
-
-  // Sales over time: by hour today, by day otherwise
-  let overTime: ColumnDatum[] = [];
-  let busyHours: ColumnDatum[] = [];
-  const hourRange = (hours: number[], last: number) => {
-    if (hours.length === 0) return [];
-    const start = Math.min(...hours);
-    return Array.from({ length: Math.max(last, Math.max(...hours)) - start + 1 }, (_, i) => start + i);
+  const avg = (b: { collected: number; bills: number }) => (b.bills > 0 ? b.collected / b.bills : 0);
+  const sum = <T,>(rows: T[], pick: (r: T) => number) => rows.reduce((s, r) => s + pick(r), 0);
+  const measure = (s: { sales: number; orders: number }[], b: { total: number; bills: number }[]): Record<Metric, number> => {
+    const count = sum(b, (x) => x.bills);
+    return { sales: sum(s, (x) => x.sales), orders: sum(s, (x) => x.orders), avgBill: count > 0 ? sum(b, (x) => x.total) / count : 0 };
   };
-  if (range === "today") {
-    const byHour = new Map<number, number>();
-    for (const o of orders) byHour.set(istHour(o.createdAt), (byHour.get(istHour(o.createdAt)) ?? 0) + o.totalAmount);
-    overTime = hourRange([...byHour.keys()], istHour(now)).map((h) => ({
-      key: String(h),
-      axisLabel: formatHour(h, lang),
-      label: formatHour(h, lang),
-      value: byHour.get(h) ?? 0,
-      display: price(byHour.get(h) ?? 0),
-    }));
-  } else {
-    const byDay = new Map<string, number>();
-    const ordersByHour = new Map<number, number>();
-    for (const o of orders) {
-      byDay.set(istDateKey(o.createdAt), (byDay.get(istDateKey(o.createdAt)) ?? 0) + o.totalAmount);
-      ordersByHour.set(istHour(o.createdAt), (ordersByHour.get(istHour(o.createdAt)) ?? 0) + 1);
+
+  // One day by the hour (with a normal day behind it), anything longer by the day
+  let points: HeroPoint[] = [];
+  if (oneDay) {
+    // A stray sale after midnight shouldn't stretch the chart by eight empty hours
+    const usualDay = usual ? usual.byHour.reduce((a, b) => a + b, 0) : 0;
+    const usualHours = usual ? usual.byHour.flatMap((v, h) => (v > usualDay * 0.01 ? [h] : [])) : [];
+    const known = [...hours.map((x) => x.hour), ...usualHours];
+    const nowHour = range === "today" ? istHour(p.to) : 23;
+    if (known.length > 0) {
+      const first = Math.min(...known);
+      const last = Math.max(...known);
+      points = Array.from({ length: last - first + 1 }, (_, i) => first + i).map((h) => ({
+        key: String(h),
+        axis: formatHour(h, lang),
+        label: formatHour(h, lang),
+        future: h > nowHour,
+        now: measure(hours.filter((x) => x.hour === h), billHours.filter((x) => x.hour === h)),
+        usual: usual ? { sales: usual.byHour[h], orders: 0, avgBill: 0 } : null,
+      }));
     }
-    overTime = Array.from({ length: days }, (_, i) => {
-      const day = new Date(from.getTime() + i * DAY_MS + 12 * 60 * 60 * 1000); // midday IST, safely inside the day
-      const key = istDateKey(day);
-      const value = byDay.get(key) ?? 0;
+  } else {
+    points = Array.from({ length: p.days }, (_, i) => {
+      const midday = (shift: number) => new Date(p.from.getTime() + (i - shift) * DAY_MS + DAY_MS / 2);
+      const key = istDateKey(midday(0));
+      const lastWeek = istDateKey(midday(7));
       return {
         key,
-        axisLabel: days <= 7 ? formatWeekday(day, lang) : key.slice(8).replace(/^0/, ""),
-        label: formatDay(day, lang),
-        value,
-        display: price(value),
+        axis: p.days <= 7 ? formatWeekday(midday(0), lang) : String(Number(key.slice(8))),
+        label: formatDay(midday(0), lang),
+        future: false,
+        now: measure(hours.filter((x) => x.day === key), billHours.filter((x) => x.day === key)),
+        usual: range === "7d" ? measure(beforeHours.filter((x) => x.day === lastWeek), beforeBillHours.filter((x) => x.day === lastWeek)) : null,
       };
-    });
-    busyHours = hourRange([...ordersByHour.keys()], 0).map((h) => {
-      const n = ordersByHour.get(h) ?? 0;
-      return { key: String(h), axisLabel: formatHour(h, lang), label: formatHour(h, lang), value: n, display: sl.ordersN(n) };
     });
   }
 
-  // Top sellers, with how they did last period
-  const ranked = [...dishes.values()].sort((a, b) => b.qty - a.qty || b.revenue - a.revenue);
-  const top = ranked.slice(0, 10);
+  // Weekday × hour, Monday first. A row runs from 5 am to 4 am, so Friday night stays
+  // on Friday's row after midnight, and hours with next to no sales at either end are left out.
+  const ofHour = (h: number) => sum(heat.filter((x) => x.hour === h), (x) => x.sales);
+  const clock = Array.from({ length: 24 }, (_, i) => (i + 5) % 24);
+  const open = clock.map((h) => ofHour(h) > sum(heat, (x) => x.sales) * 0.005);
+  const heatHours = open.includes(true) ? clock.slice(open.indexOf(true), open.lastIndexOf(true) + 1) : [];
+  const weekday = (key: string, hour: number) => (new Date(`${key}T12:00:00Z`).getUTCDay() + (hour < 5 ? 5 : 6)) % 7;
+  const heatRows = Array.from({ length: 7 }, (_, d) => {
+    const sample = new Date(Date.UTC(2026, 0, 5 + d, 6)); // 5 Jan 2026 was a Monday
+    return {
+      key: String(d),
+      short: formatWeekday(sample, lang),
+      long: formatWeekdayLong(sample, lang),
+      values: heatHours.map((h) => sum(heat.filter((x) => x.hour === h && weekday(x.day, x.hour) === d), (x) => x.sales) / 4),
+    };
+  });
+  const busiest = heatRows.flatMap((r) => r.values.map((v, i) => ({ v, when: `${r.long}, ${formatHour(heatHours[i], lang)}` }))).sort((a, b) => b.v - a.v)[0];
 
-  // Selling noticeably more than last period: make sure there's stock for these
-  const rising = ranked
-    .map((d) => ({ ...d, before: prevDishes.get(d.key)?.qty ?? 0 }))
-    .filter((d) => d.qty >= min && d.qty >= d.before * 1.25 && d.qty > d.before)
+  const partOf = (h: number) => (h < 5 || h >= 19 ? "dinner" : h < 11 ? "morning" : h < 16 ? "lunch" : "evening") as keyof typeof sl.parts;
+  const parts = (["morning", "lunch", "evening", "dinner"] as const).map((k) => ({ k, value: sum(hours.filter((x) => partOf(x.hour) === k), (x) => x.sales) }));
+
+  const sold = sum(dishes, (d) => d.qty);
+  const top = dishes.slice(0, 10);
+  const rising = dishes
+    .filter((d) => d.qty >= RISING_MIN[range] && d.qty >= d.before * 1.25 && d.qty > d.before)
     .sort((a, b) => b.qty - b.before - (a.qty - a.before))
     .slice(0, 5);
 
-  // On the menu the whole period and nobody ordered it
-  const notSelling =
-    range === "today"
-      ? []
-      : menu.filter((m) => m.isActive && m.createdAt < from && !dishes.has(m.id)).sort((a, b) => a.name.localeCompare(b.name));
-
-  // Share of sales by menu category
-  const categoryName = new Map(categories.map((c) => [c.id, c.name]));
-  const categoryOf = new Map(menu.map((m) => [m.id, categoryName.get(m.categoryId) ?? t.common.other]));
   const byCategory = new Map<string, number>();
-  for (const d of dishes.values()) {
-    const name = (d.menuItemId && categoryOf.get(d.menuItemId)) || t.common.other;
-    byCategory.set(name, (byCategory.get(name) ?? 0) + d.revenue);
-  }
-  const categoryTotal = [...byCategory.values()].reduce((s, v) => s + v, 0);
-  const categoryRows = [...byCategory.entries()]
-    .sort((a, b) => b[1] - a[1])
-    .map(([name, value]) => ({
-      key: name,
-      name,
-      value,
-      display: price(value),
-      sub: categoryTotal > 0 ? `${Math.round((value / categoryTotal) * 100)}%` : undefined,
-    }));
+  for (const d of dishes) byCategory.set(d.category ?? t.common.other, (byCategory.get(d.category ?? t.common.other) ?? 0) + d.revenue);
+  const dishSales = sum(dishes, (d) => d.revenue);
+  const share = (v: number, all: number) => (all > 0 ? `${Math.round((v / all) * 100)}%` : undefined);
+  const veg = sum(dishes.filter((d) => d.isVeg), (d) => d.revenue);
+  const hasNonVeg = dishes.some((d) => !d.isVeg);
 
-  const change = (d: ItemTotal) => {
-    const before = prevDishes.get(d.key)?.qty ?? 0;
-    if (before === 0) return <span className="text-muted-foreground">{sl.isNew}</span>;
-    const pct = Math.round(((d.qty - before) / before) * 100);
+  const change = (d: DishTotal) => {
+    if (d.before === 0) return <span className="text-muted-foreground">{sl.isNew}</span>;
+    const pct = Math.round(((d.qty - d.before) / d.before) * 100);
     if (pct === 0) return <span className="text-muted-foreground">{sl.same}</span>;
     return (
-      <span className={cn("inline-flex items-center font-semibold", pct > 0 ? "text-success" : "text-destructive")}>
+      <span className={cn("inline-flex items-center font-semibold", pct > 0 ? "text-success" : "text-destructive-strong")}>
         {pct > 0 ? <ArrowUpRight className="size-4" /> : <ArrowDownRight className="size-4" />}
         {Math.abs(pct)}%
       </span>
@@ -182,128 +148,164 @@ export default async function SalesPage({ searchParams }: { searchParams: Promis
   };
 
   return (
-    <div className="mx-auto max-w-5xl space-y-6 px-4 py-6 md:px-8 md:py-10">
-      <PageHeader title={sl.title} />
+    <div className="space-y-6 md:space-y-8">
+      <RefreshOnActivity />
+      <PageHeader
+        title={sl.title}
+        description={formatSpan(p.from, p.to, lang)}
+        actions={<RangeTabs label={t.dash.ranges.label} basePath="/dashboard/sales" current={range} options={RANGE_KEYS.map((r) => ({ value: r, label: t.dash.ranges[r] }))} />}
+      />
 
-      <RangeTabs basePath="/dashboard/sales" current={range} options={RANGES.map((r) => ({ value: r, label: t.dash.ranges[r] }))} />
-
-      <section className="grid grid-cols-2 gap-3 md:grid-cols-4 md:gap-4">
-        <StatCard label={sl.sales} value={price(sales)} hint={<Delta now={sales} before={prevSales} versus={versus} />} />
-        <StatCard label={sl.orders} value={orders.length} hint={<Delta now={orders.length} before={prevOrders._count} versus={versus} />} />
-        <StatCard
-          label={sl.avgBill}
-          value={bills._count > 0 ? price(avgBill) : "–"}
-          hint={bills._count > 0 ? <Delta now={avgBill} before={prevAvgBill} versus={versus} /> : sl.noBills}
-        />
-        <StatCard label={sl.dishesSold} value={itemsSold} />
-      </section>
-
-      {orders.length === 0 ? (
+      {orders.now.orders === 0 && points.length === 0 ? (
         <EmptyState icon={TrendingUp} title={sl.none} />
       ) : (
         <>
-          <section className="space-y-3 rounded-2xl border border-border bg-card p-4 md:p-5">
-            <h2 className="text-lg font-bold text-foreground">{range === "today" ? sl.byHour : sl.byDay}</h2>
-            <ColumnChart
-              data={overTime}
-              labelEvery={range === "30d" ? 5 : range === "today" && overTime.length > 8 ? 2 : 1}
-              labelHeading={range === "today" ? sl.hour : sl.day}
-              valueHeading={sl.sales}
-              tableLabel={sl.seeTable}
+          <SalesHero
+            points={points}
+            labelEvery={points.length > 16 ? 4 : points.length > 8 ? 3 : 1}
+            currency={currency}
+            headlines={{
+              sales: { value: orders.now.sales, delta: pctChange(orders.now.sales, orders.before.sales) },
+              orders: { value: orders.now.orders, delta: pctChange(orders.now.orders, orders.before.orders) },
+              avgBill: { value: bills.now.bills > 0 ? avg(bills.now) : null, delta: bills.now.bills > 0 ? pctChange(avg(bills.now), avg(bills.before)) : null },
+            }}
+            labels={{
+              metrics: { sales: sl.sales, orders: sl.orders, avgBill: sl.avgBill },
+              choose: sl.title,
+              versus,
+              usual: range === "7d" ? sl.weekBefore : sl.usual,
+              seeTable: sl.seeTable,
+              when: oneDay ? sl.hour : sl.day,
+            }}
+          />
+
+          <section className="grid grid-cols-2 gap-3 md:grid-cols-4 md:gap-4">
+            <StatCard label={sl.orders} value={commas(orders.now.orders)} hint={<Change now={orders.now.orders} before={orders.before.orders} versus={versus} />} />
+            <StatCard
+              label={sl.avgBill}
+              value={bills.now.bills > 0 ? price(avg(bills.now)) : "–"}
+              hint={bills.now.bills > 0 ? <Change now={avg(bills.now)} before={avg(bills.before)} versus={versus} /> : sl.noBills}
             />
+            <StatCard label={sl.dishesSold} value={commas(sold)} hint={orders.now.orders > 0 && bills.now.bills > 0 ? sl.perBill((sold / Math.max(1, bills.now.bills)).toFixed(1)) : undefined} />
+            <StatCard label={sl.tax} value={price(bills.now.tax)} hint={bills.now.tax > 0 ? sl.taxSplit(price(bills.now.tax / 2)) : undefined} />
           </section>
 
-          <div className="grid gap-4 md:grid-cols-2">
-            <section className="space-y-3 rounded-2xl border border-border bg-card p-4 md:p-5">
-              <h2 className="flex items-center gap-2 text-lg font-bold text-foreground">
-                <PackagePlus className="size-5 text-primary" /> {sl.stockUp}
-              </h2>
-              {rising.length === 0 ? (
-                <p className="text-[15px] text-muted-foreground">{sl.stockUpNone}</p>
-              ) : (
-                <ul className="divide-y divide-border">
-                  {rising.map((d) => (
-                    <li key={d.key} className="flex items-center justify-between gap-3 py-2.5">
-                      <span className="min-w-0 truncate text-base font-semibold text-foreground">{d.name}</span>
-                      <span className="shrink-0 text-[15px] tabular-nums text-muted-foreground">
-                        {d.before > 0 ? sl.soldWas(d.qty, d.before) : sl.soldNew(d.qty)}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </section>
-
-            <section className="space-y-3 rounded-2xl border border-border bg-card p-4 md:p-5">
-              <h2 className="text-lg font-bold text-foreground">{sl.byCategory}</h2>
-              <BarList rows={categoryRows} />
-            </section>
+          <div className="grid gap-5 xl:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)] xl:items-start">
+            {heatHours.length > 0 && (
+              <Panel title={sl.busy} sub={sl.busySub} action={busiest && <span className="rounded-full bg-warning-soft px-3 py-1 text-sm font-semibold text-warning">{sl.busiest(busiest.when)}</span>}>
+                <HeatGrid rows={heatRows} hours={heatHours.map((h) => ({ hour: h, label: formatHour(h, lang) }))} quietLabel={sl.quietLabel} busyLabel={sl.busyLabel} currency={currency} />
+              </Panel>
+            )}
+            <Panel title={sl.dayParts} sub={t.dash.ranges[range]}>
+              <BarList rows={parts.map((x) => ({ key: x.k, name: sl.parts[x.k], value: x.value, display: price(x.value), sub: share(x.value, orders.now.sales) }))} />
+            </Panel>
           </div>
 
-          <section className="space-y-3 rounded-2xl border border-border bg-card p-4 md:p-5">
-            <h2 className="text-lg font-bold text-foreground">{sl.top}</h2>
-            <div className="-mx-4 overflow-x-auto px-4 md:mx-0 md:px-0">
-              <table className="w-full min-w-[440px] text-left text-[15px]">
+          <div className="grid gap-5 xl:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)] xl:items-start">
+            <Panel title={sl.top} sub={t.dash.ranges[range]}>
+              <table className="w-full text-[15px]">
                 <thead>
-                  <tr className="border-b border-border text-sm text-muted-foreground">
-                    <th className="w-8 py-2 font-semibold">#</th>
-                    <th className="py-2 font-semibold">{sl.colDish}</th>
-                    <th className="w-[30%] py-2 font-semibold">{sl.colSold}</th>
-                    <th className="py-2 text-right font-semibold">{sl.colSales}</th>
-                    <th className="py-2 text-right font-semibold">{sl.colChange}</th>
+                  <tr className="border-b border-border">
+                    <TH className="hidden sm:table-cell">#</TH>
+                    <TH className="w-full pl-0 sm:pl-3">{sl.colDish}</TH>
+                    <TH className="text-right sm:text-left">{sl.colSold}</TH>
+                    <TH className="pr-0 text-right sm:pr-3">{sl.colSales}</TH>
+                    <TH className="hidden text-right sm:table-cell">{sl.colChange}</TH>
                   </tr>
                 </thead>
                 <tbody>
                   {top.map((d, i) => (
                     <tr key={d.key} className="border-b border-border last:border-b-0">
-                      <td className="py-2.5 tabular-nums text-muted-foreground">{i + 1}</td>
-                      <td className="max-w-0 truncate py-2.5 pr-3 font-semibold text-foreground">{d.name}</td>
-                      <td className="py-2.5 pr-3">
-                        <span className="flex items-center gap-2">
-                          <span className="h-2.5 rounded-full bg-primary" style={{ width: `${Math.max(4, (d.qty / top[0].qty) * 70)}%` }} />
-                          <span className="tabular-nums text-foreground">{d.qty}</span>
+                      <td className="num hidden py-2.5 text-muted-foreground sm:table-cell">{i + 1}</td>
+                      <td className="py-2.5 pr-2 sm:px-3">
+                        <span className="flex items-center gap-3">
+                          <DishPhoto src={d.imageUrl} className="size-9 rounded-[10px]" />
+                          <span className="min-w-0">
+                            <span className="block leading-snug font-medium text-foreground">{d.name}</span>
+                            <span className="text-sm sm:hidden">{change(d)}</span>
+                          </span>
                         </span>
                       </td>
-                      <td className="py-2.5 text-right tabular-nums text-foreground">{price(d.revenue)}</td>
-                      <td className="py-2.5 text-right text-sm">{change(d)}</td>
+                      <td className="px-2 py-2.5 sm:px-3">
+                        <span className="flex items-center justify-end gap-2.5 sm:w-36 sm:justify-start">
+                          <span aria-hidden className="hidden h-2 rounded-full bg-[#3a4bb0] sm:block" style={{ width: `${Math.max(6, (d.qty / top[0].qty) * 68)}%` }} />
+                          <span className="num text-foreground">{commas(d.qty)}</span>
+                        </span>
+                      </td>
+                      <td className="num py-2.5 pl-2 text-right text-foreground sm:px-3">{price(d.revenue)}</td>
+                      <td className="hidden py-2.5 pl-3 text-right text-sm sm:table-cell">{change(d)}</td>
                     </tr>
                   ))}
                 </tbody>
               </table>
-            </div>
-          </section>
+            </Panel>
 
-          {range !== "today" && (
-            <div className="grid gap-4 md:grid-cols-2">
-              <section className="space-y-3 rounded-2xl border border-border bg-card p-4 md:p-5">
-                <h2 className="text-lg font-bold text-foreground">{sl.busyHours}</h2>
-                <ColumnChart
-                  data={busyHours}
-                  labelEvery={busyHours.length > 8 ? 3 : 1}
-                  labelHeading={sl.hour}
-                  valueHeading={sl.orders}
-                  tableLabel={sl.seeTable}
-                />
-              </section>
-
-              <section className="space-y-3 rounded-2xl border border-border bg-card p-4 md:p-5">
-                <h2 className="flex items-center gap-2 text-lg font-bold text-foreground">
-                  <Utensils className="size-5 text-muted-foreground" /> {sl.notOrdered}
-                </h2>
-                {notSelling.length === 0 ? (
-                  <p className="text-[15px] text-muted-foreground">{sl.allSold}</p>
-                ) : (
-                  <ul className="flex flex-wrap gap-2">
-                    {notSelling.map((m) => (
-                      <li key={m.id} className="rounded-full bg-muted px-3 py-1 text-sm font-semibold text-foreground">
-                        {m.name}
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </section>
+            <div className="min-w-0 space-y-5">
+              <Panel title={sl.byCategory} sub={t.dash.ranges[range]}>
+                <BarList rows={[...byCategory.entries()].sort((a, b) => b[1] - a[1]).map(([name, value]) => ({ key: name, name, value, display: price(value), sub: share(value, dishSales) }))} />
+              </Panel>
+              {hasNonVeg && (
+                <Panel title={sl.vegSplit} sub={t.dash.ranges[range]}>
+                  <SplitBar
+                    parts={[
+                      { key: "veg", label: t.common.veg, value: veg, display: price(veg), color: "#148a5f" },
+                      { key: "nonveg", label: sl.nonVeg, value: dishSales - veg, display: price(dishSales - veg), color: "#e07f22" },
+                    ]}
+                  />
+                </Panel>
+              )}
             </div>
-          )}
+          </div>
+
+          <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-3 xl:items-start">
+            <Panel title={sl.stockUp} sub={sl.stockUpSub}>
+              {rising.length === 0 ? (
+                <p className="text-[15px] text-muted-foreground">{sl.stockUpNone}</p>
+              ) : (
+                <ul className="divide-y divide-border">
+                  {rising.map((d) => (
+                    <li key={d.key} className="flex items-baseline justify-between gap-3 py-2.5 first:pt-0 last:pb-0">
+                      <span className="min-w-0 truncate text-[15px] font-medium text-foreground">{d.name}</span>
+                      <span className="shrink-0 text-sm text-muted-foreground">{d.before > 0 ? sl.soldWas(d.qty, d.before) : sl.soldNew(d.qty)}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </Panel>
+
+            <Panel title={sl.together} sub={sl.togetherSub}>
+              {pairs.length === 0 ? (
+                <p className="text-[15px] text-muted-foreground">{sl.togetherNone}</p>
+              ) : (
+                <ul className="divide-y divide-border">
+                  {pairs.map((x) => (
+                    <li key={`${x.a}|${x.b}`} className="flex items-baseline justify-between gap-3 py-2.5 first:pt-0 last:pb-0">
+                      <span className="min-w-0 text-[15px] leading-snug font-medium text-foreground">
+                        {x.a} <span className="text-muted-foreground">+</span> {x.b}
+                      </span>
+                      <span className="shrink-0 text-sm text-muted-foreground">{sl.billsN(x.together)}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </Panel>
+
+            <Panel id="not-ordered" title={sl.notOrdered} sub={quiet.length > 0 ? sl.notOrderedSub : undefined} className="scroll-mt-24 target:ring-2 target:ring-primary md:col-span-2 xl:col-span-1">
+              {quiet.length === 0 ? (
+                <p className="text-[15px] text-muted-foreground">{sl.allSold}</p>
+              ) : (
+                <ul className="divide-y divide-border">
+                  {quiet.slice(0, 8).map((m) => (
+                    <li key={m.id} className="flex items-center gap-3 py-2 first:pt-0 last:pb-0">
+                      <DishPhoto src={m.imageUrl} className="size-9 rounded-[10px]" />
+                      <span className="min-w-0 flex-1 truncate text-[15px] font-medium text-foreground">{m.name}</span>
+                      <span className="num shrink-0 text-sm text-muted-foreground">{formatPrice(m.price, currency)}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </Panel>
+          </div>
         </>
       )}
     </div>

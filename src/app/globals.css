@@ -3,17 +3,20 @@
 @import "shadcn/tailwind.css";
 
 @custom-variant dark (&:is(.dark *));
+/* Small laptops (1366×768): the side menu must fit without scrolling */
+@custom-variant short (@media (max-height: 739px));
 
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-inter), var(--font-devanagari), ui-sans-serif, system-ui, sans-serif;
-  --font-mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+  --font-sans: var(--font-schibsted), var(--font-devanagari), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-plex), var(--font-devanagari), ui-monospace, SFMono-Regular, Menlo, monospace;
   --font-heading: var(--font-sans);
   --color-ring: var(--ring);
   --color-input: var(--input);
   --color-border: var(--border);
   --color-destructive: var(--destructive);
+  --color-destructive-strong: var(--destructive-strong);
   --color-destructive-soft: var(--destructive-soft);
   --color-accent-foreground: var(--accent-foreground);
   --color-accent: var(--accent);
@@ -37,58 +40,78 @@
   --color-popover: var(--popover);
   --color-card-foreground: var(--card-foreground);
   --color-card: var(--card);
-  --radius-sm: calc(var(--radius) * 0.6);
-  --radius-md: calc(var(--radius) * 0.8);
-  --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) * 1.4);
-  --radius-2xl: calc(var(--radius) * 1.8);
-  --radius-3xl: calc(var(--radius) * 2.2);
-  --radius-4xl: calc(var(--radius) * 2.6);
+  --color-navy: var(--navy);
+  --color-navy-2: var(--navy-2);
+  --color-marigold: var(--marigold);
+  --color-marigold-soft: var(--marigold-soft);
+  --color-go: var(--go);
+  --color-alert: var(--alert);
+  --color-amber: var(--amber);
+  --radius-sm: 8px;
+  --radius-md: 11px;
+  --radius-lg: 14px;
+  --radius-xl: 18px;
+  --radius-2xl: 26px;
+  --radius-3xl: 32px;
+  --radius-4xl: 40px;
+  --shadow-panel: 0 1px 0 rgb(255 255 255 / 0.7) inset, 0 22px 44px -36px rgb(20 23 43 / 0.5);
+  --shadow-float: 0 26px 50px -24px rgb(20 23 43 / 0.55);
+  --shadow-button: 0 12px 22px -12px rgb(44 58 140 / 0.75);
 }
 
 /*
- * RestroOS design system (from the Stitch "RestroOS Core" direction).
- * Light only: built for bright dhabas and budget Android screens.
- * Saffron is for the main action on a screen; green means "yes / veg / done".
+ * RestroOS design system: "Masala dabba".
+ * Warm paper, a floating navy panel, indigo for the main action, marigold for
+ * "look here". Headline numbers sit on spice-coloured tiles and are printed in
+ * dots, like a kitchen ticket. Light only: built for bright dining rooms.
  */
 :root {
-  --background: #f8f9fa;
-  --foreground: #191c1e;
-  --card: #ffffff;
-  --card-foreground: #191c1e;
-  --popover: #ffffff;
-  --popover-foreground: #191c1e;
+  --background: #efe9df;
+  --foreground: #121316;
+  --card: #fdfcfa;
+  --card-foreground: #121316;
+  --popover: #fdfcfa;
+  --popover-foreground: #121316;
 
-  --primary: #d9480f;
-  --primary-hover: #c2410c;
-  --primary-strong: #a23a00;
-  --primary-soft: #fff4e6;
+  --primary: #2c3a8c;
+  --primary-hover: #243075;
+  --primary-strong: #1f2a6b;
+  --primary-soft: #e6e8f4;
   --primary-foreground: #ffffff;
 
-  --success: #2b8a3e;
-  --success-hover: #237032;
-  --success-soft: #ebfbee;
+  --navy: #14172b;
+  --navy-2: #1e2240;
+  --marigold: #f7c948;
+  --marigold-soft: #fbe8b2;
+  --go: #34d058;
+  --alert: #ef6f5e;
+  --amber: #e07f22;
 
-  --warning: #b45309;
-  --warning-soft: #fff7e6;
+  --success: #1b7a45;
+  --success-hover: #156338;
+  --success-soft: #dff3e4;
 
-  --veg: #2b8a3e;
-  --nonveg: #c92a2a;
+  --warning: #8a4b08;
+  --warning-soft: #fdebd0;
 
-  --secondary: #f1f3f5;
-  --secondary-foreground: #191c1e;
-  --muted: #f1f3f5;
-  --muted-foreground: #495057;
-  --accent: #f1f3f5;
-  --accent-foreground: #191c1e;
+  --veg: #1b7a45;
+  --nonveg: #b3261e;
 
-  --destructive: #c92a2a;
-  --destructive-soft: #fff5f5;
+  --secondary: #f1ebe1;
+  --secondary-foreground: #121316;
+  --muted: #f1ebe1;
+  --muted-foreground: #5f6169;
+  --accent: #f1ebe1;
+  --accent-foreground: #121316;
 
-  --border: #dee2e6;
-  --input: #ced4da;
-  --ring: #d9480f;
-  --radius: 0.75rem;
+  --destructive: #c23a28;
+  --destructive-strong: #a92f1f;
+  --destructive-soft: #fbe0dc;
+
+  --border: #e6e0d5;
+  --input: #cfc6b6;
+  --ring: #2c3a8c;
+  --radius: 14px;
 }
 
 @layer base {
@@ -102,8 +125,77 @@
   body {
     @apply bg-background text-foreground antialiased;
   }
+  /* Soft light in the top-right corner of every screen */
+  body::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    background:
+      radial-gradient(44vmax 34vmax at 92% -6%, rgb(247 201 72 / 0.42), transparent 70%),
+      radial-gradient(34vmax 26vmax at 60% -10%, rgb(120 136 226 / 0.26), transparent 70%),
+      radial-gradient(24vmax 26vmax at 104% 30%, rgb(226 85 60 / 0.16), transparent 70%);
+  }
+  /* On a phone the glow only shows as odd patches between the cards */
+  @media (max-width: 639px) {
+    body::before {
+      display: none;
+    }
+  }
   h1, h2, h3 {
     text-wrap: balance;
+  }
+  input[type="search"]::-webkit-search-cancel-button {
+    appearance: none;
+    width: 20px;
+    height: 20px;
+    margin-left: 8px;
+    cursor: pointer;
+    background: #55575e;
+    mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round'><path d='M18 6 6 18M6 6l12 12'/></svg>") center / contain no-repeat;
+  }
+  button:not(:disabled), [role="button"]:not(:disabled), summary {
+    cursor: pointer;
+  }
+  /* Hindi and Marathi letters hang from one line: tight or wide spacing breaks it */
+  :is(:lang(hi), :lang(mr)):not(:lang(hi-Latn)) * {
+    letter-spacing: normal !important;
+  }
+}
+
+/* Page title */
+@utility title {
+  font-size: clamp(2rem, 1.5rem + 1.9vw, 2.9rem);
+  font-weight: 600;
+  line-height: 1.06;
+  letter-spacing: -0.035em;
+  &:is(:lang(hi), :lang(mr)):not(:lang(hi-Latn)) {
+    line-height: 1.3;
+  }
+}
+
+/* Small typewriter label: table heads, units, "vs last Sunday" */
+@utility eyebrow {
+  font-family: var(--font-mono);
+  font-size: 0.6875rem;
+  line-height: 1rem;
+  letter-spacing: 0.11em;
+  text-transform: uppercase;
+  /* A typewriter's wide spaces look like holes between Hindi and Marathi words */
+  &:is(:lang(hi), :lang(mr)):not(:lang(hi-Latn)) {
+    font-family: var(--font-sans);
+    font-size: 0.8125rem;
+  }
+}
+
+/* Money and counts that line up in columns */
+@utility num {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+  &:is(:lang(hi), :lang(mr)):not(:lang(hi-Latn)) {
+    word-spacing: -0.3em;
   }
 }
 
@@ -111,5 +203,163 @@
   scrollbar-width: none;
   &::-webkit-scrollbar {
     display: none;
+  }
+}
+
+/* The torn end of a printed slip */
+@utility torn {
+  mask: conic-gradient(from -45deg at bottom, transparent, black 1deg 89deg, transparent 90deg) bottom / 16px 100% repeat-x;
+}
+
+/* Fades out the edge of a sideways-scrolling row */
+@utility fade-x {
+  mask-image: linear-gradient(to right, black calc(100% - 28px), transparent);
+}
+
+/* ---- Spice tiles: colour, a little powder grain, and a slow drift on hover ---- */
+@utility spice {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  background-size: 150% 150%;
+  background-position: 0% 0%;
+  transition: background-position 0.9s cubic-bezier(0.16, 1, 0.3, 1);
+  &::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border-radius: inherit;
+    pointer-events: none;
+    opacity: 0.55;
+    mix-blend-mode: soft-light;
+    background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='220' height='220'><filter id='g'><feTurbulence type='fractalNoise' baseFrequency='.82' numOctaves='3' stitchTiles='stitch'/><feColorMatrix type='saturate' values='0'/></filter><rect width='100%' height='100%' filter='url(%23g)'/></svg>");
+  }
+  &:hover {
+    background-position: 100% 100%;
+  }
+}
+@utility spice-neel {
+  color: #fff;
+  background-image: linear-gradient(150deg, #222e74 10%, #33439c 55%, #4d5fc4);
+}
+@utility spice-haldi {
+  color: var(--navy);
+  background-image: linear-gradient(150deg, #eca71f 8%, #f3bb39 50%, #fad775);
+}
+@utility spice-mirchi {
+  color: #fff;
+  background-image: linear-gradient(150deg, #861a12 8%, #a92b1d 55%, #c9432f);
+}
+@utility spice-patta {
+  color: #fff;
+  background-image: linear-gradient(150deg, #173f2f 8%, #245a43 55%, #3f7d5c);
+}
+@utility spice-kokum {
+  color: #fff;
+  background-image: linear-gradient(150deg, #431838 8%, #652856 55%, #864072);
+}
+@utility spice-dalchini {
+  color: #fff;
+  background-image: linear-gradient(150deg, #54300f 8%, #744520 55%, #96602f);
+}
+@utility spice-masoor {
+  color: var(--navy);
+  background-image: linear-gradient(150deg, #d06a12 8%, #e58a2e 55%, #f3ad62);
+}
+@utility spice-kaala {
+  color: #fff;
+  background-image: linear-gradient(150deg, #0f1222 8%, #191d38 55%, #2a3160);
+}
+
+/* ---- Motion. Everything stands still for people who ask for less of it. ---- */
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+}
+/* A ticket coming out of the kitchen printer */
+@keyframes print {
+  from {
+    clip-path: inset(-10% 100% -10% 0);
+  }
+  to {
+    clip-path: inset(-10% -2% -10% 0);
+  }
+}
+@keyframes grow-y {
+  from {
+    transform: scaleY(0);
+  }
+}
+@keyframes grow-x {
+  from {
+    transform: scaleX(0);
+  }
+}
+@keyframes draw {
+  from {
+    stroke-dashoffset: 1;
+  }
+}
+@keyframes ping-soft {
+  0% {
+    opacity: 0.55;
+    transform: scale(1);
+  }
+  80%, 100% {
+    opacity: 0;
+    transform: scale(2.8);
+  }
+}
+@keyframes steam {
+  0%, 100% {
+    transform: translateY(0);
+    opacity: 0.9;
+  }
+  50% {
+    transform: translateY(-4px);
+    opacity: 0.45;
+  }
+}
+@keyframes sheen {
+  to {
+    background-position: -200% 0;
+  }
+}
+
+/* Stagger with style={{ "--i": 0, 1, 2… }} */
+@utility rise {
+  animation: rise 0.7s cubic-bezier(0.16, 1, 0.3, 1) backwards;
+  animation-delay: calc(var(--i, 0) * 55ms);
+}
+@utility print-in {
+  animation: print 0.75s steps(22) both;
+  animation-delay: calc(220ms + var(--i, 0) * 55ms);
+}
+@utility grow-y {
+  transform-origin: bottom;
+  animation: grow-y 0.8s cubic-bezier(0.16, 1, 0.3, 1) backwards;
+  animation-delay: calc(var(--i, 0) * 16ms);
+}
+@utility grow-x {
+  transform-origin: left;
+  animation: grow-x 0.9s cubic-bezier(0.16, 1, 0.3, 1) backwards;
+  animation-delay: calc(var(--i, 0) * 50ms);
+}
+@utility skeleton {
+  background-image: linear-gradient(100deg, #f4efe6 30%, #fbf8f2 50%, #f4efe6 70%);
+  background-size: 200% 100%;
+  animation: sheen 1.5s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after {
+    animation-duration: 0.01ms !important;
+    animation-delay: 0ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }
