@@ -56,7 +56,8 @@ function DialogContent({
         data-slot="dialog-content"
         className={cn(
           // Phones: a sheet at the thumb. Bigger screens: a card in the middle.
-          "fixed z-50 grid w-full gap-5 overflow-y-auto overscroll-contain bg-popover p-6 text-base text-popover-foreground shadow-float duration-200 outline-none data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0",
+          // grid-cols-1 lets fields shrink to a narrow phone instead of pushing the sheet wider than the screen.
+          "fixed z-50 grid w-full grid-cols-1 gap-5 overflow-y-auto overscroll-contain bg-popover p-6 text-base text-popover-foreground shadow-float duration-200 outline-none data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0",
           "max-sm:inset-x-0 max-sm:bottom-0 max-sm:max-h-[92dvh] max-sm:rounded-t-2xl max-sm:pb-[max(1.5rem,env(safe-area-inset-bottom))] max-sm:data-open:slide-in-from-bottom-10 max-sm:data-closed:slide-out-to-bottom-10",
           "sm:top-1/2 sm:left-1/2 sm:max-h-[calc(100dvh-2rem)] sm:max-w-md sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-2xl sm:data-open:zoom-in-95 sm:data-closed:zoom-out-95",
           className
